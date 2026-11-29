@@ -196,6 +196,12 @@ export async function runSmoke({ origin, evidence, stepTimeout = DEFAULT_STEP_MS
       return checks;
     });
     await initBrowser();
+    const settingsReady = () => page.getByRole('heading', { name: /^(Профиль и данные|Категории настроек)$/ }).waitFor();
+    const openSettingsCategory = async name => {
+      await settingsReady();
+      const heading = page.locator('details:not([open]) > summary').filter({ hasText: name });
+      if (await heading.count()) await heading.click();
+    };
     await evidenceStep('open-app', async () => {
       const response = await page.goto(origin, { waitUntil: 'domcontentloaded' });
       assert(response?.ok(), `App document returned ${response?.status()}`);
@@ -218,7 +224,7 @@ export async function runSmoke({ origin, evidence, stepTimeout = DEFAULT_STEP_MS
     if (switchRelease) {
       await evidenceStep('prepare-old-release-diary-and-update', async () => {
         await page.getByRole('tab', { name: 'Профиль', exact: true }).click();
-        await page.getByRole('heading', { name: 'Профиль малыша', exact: true }).waitFor();
+        await openSettingsCategory(/^Профиль малыша$/);
         await page.locator('#baby-name').fill('Smoke Baby');
         await page.locator('#baby-birth').fill('2026-10-01');
         await page.locator('#baby-due').fill('2026-10-15');
@@ -258,13 +264,14 @@ export async function runSmoke({ origin, evidence, stepTimeout = DEFAULT_STEP_MS
         const newSwDigest = createHash('sha256').update(Buffer.from(await newSwResponse.arrayBuffer())).digest('hex');
         assert(newSwDigest !== oldSwDigest, 'Release switch did not change the service-worker manifest');
         await page.getByRole('tab', { name: 'Профиль', exact: true }).click();
+        await openSettingsCategory(/^Установка и работа офлайн$/);
         await page.getByRole('button', { name: 'Проверить обновление', exact: true }).click();
         await page.getByRole('button', { name: 'Перезагрузить', exact: true }).waitFor();
         await Promise.all([
           page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
           page.getByRole('button', { name: 'Перезагрузить', exact: true }).click(),
         ]);
-        await page.getByRole('heading', { name: 'Профиль и данные' }).waitFor();
+        await settingsReady();
         const newDiary = await page.evaluate(() => localStorage.getItem('CapacitorStorage.baby-tracker.v1'));
         assert(newDiary === oldDiary, 'Whole-version update changed the serialized synthetic diary');
         const newRelease = await appRelease();
@@ -291,7 +298,7 @@ export async function runSmoke({ origin, evidence, stepTimeout = DEFAULT_STEP_MS
         return { profileRetainedAcrossUpgrade: true };
       }
       await page.getByRole('tab', { name: 'Профиль', exact: true }).click();
-      await page.getByRole('heading', { name: 'Профиль малыша', exact: true }).waitFor();
+      await openSettingsCategory(/^Профиль малыша$/);
       await page.locator('#baby-name').fill('Smoke Baby');
       await page.locator('#baby-birth').fill('2026-10-01');
       await page.locator('#baby-due').fill('2026-10-15');
@@ -304,10 +311,11 @@ export async function runSmoke({ origin, evidence, stepTimeout = DEFAULT_STEP_MS
 
     await evidenceStep('theme-switch-reload', async () => {
       await page.getByRole('tab', { name: 'Профиль', exact: true }).click();
+      await openSettingsCategory(/^Оформление$/);
       await page.getByRole('button', { name: 'Muted Sage', exact: false }).click();
       await page.waitForFunction(() => document.documentElement.dataset.theme === 'muted-sage');
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.getByRole('heading', { name: 'Профиль и данные' }).waitFor();
+      await settingsReady();
       await page.waitForFunction(() => document.documentElement.dataset.theme === 'muted-sage');
       await inspectThemeSheets('muted-sage');
     });
@@ -320,10 +328,11 @@ export async function runSmoke({ origin, evidence, stepTimeout = DEFAULT_STEP_MS
 
     await evidenceStep('theme-second-choice-and-modals', async () => {
       await page.getByRole('tab', { name: 'Профиль', exact: true }).click();
+      await openSettingsCategory(/^Оформление$/);
       await page.getByRole('button', { name: 'Terracotta', exact: false }).click();
       await page.waitForFunction(() => document.documentElement.dataset.theme === 'terracotta');
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.getByRole('heading', { name: 'Профиль и данные' }).waitFor();
+      await settingsReady();
       await page.waitForFunction(() => document.documentElement.dataset.theme === 'terracotta');
       await inspectThemeSheets('terracotta');
       assert(state.sheets[0].controls[0].color !== state.sheets[1].controls[0].color, 'Feeding controls did not change color between themes');
@@ -383,7 +392,7 @@ export async function runSmoke({ origin, evidence, stepTimeout = DEFAULT_STEP_MS
         assert(response?.ok() && response.fromServiceWorker(), `Route ${route} must load from its service worker offline (${response?.status()})`);
         if (route.endsWith('stats')) await page.getByRole('heading', { name: 'Ритм малыша', exact: true }).waitFor();
         if (route.endsWith('leaps')) await page.getByRole('heading', { name: 'Мир становится больше', exact: true }).waitFor();
-        if (route.endsWith('settings')) await page.getByRole('heading', { name: 'Профиль и данные' }).waitFor();
+        if (route.endsWith('settings')) await settingsReady();
       }
       return { finishedSleep: true, offlineRoutes: ['/tabs/tracker', '/tabs/stats', '/tabs/leaps', '/tabs/settings'] };
     });
