@@ -109,6 +109,12 @@ Limits: preflight is not an Android native build/signature/install/update test, 
 
 Published v1.4.0 CI [40173809891](https://github.com/Chernikovmax/lulio-baby-tracker/actions/runs/40173809891) reported build job **3m9s**, Gradle assembleRelease **130s**, tests **17s**, npm ci **9s**, web build **7s**, signing/verification **1s**, publication **4s**, release job **24s**. This is historical evidence, not a controlled cold/warm comparison for the new cache. Record new unsigned PR/branch run URLs, cache hit/miss state and actual durations separately; no speedup is promised without comparable observations.
 
+### Android 1.8.0 publication receipt (2026-11-29)
+
+- **Published:** [GitHub Release v1.8.0](https://github.com/Chernikovmax/lulio-baby-tracker/releases/tag/v1.8.0) at **08:10:01 UTC**, from `d8c782b723222b955f5ccd119287a6c75025acf9` on `main`, matching the production PWA. The [tag CI run](https://github.com/Chernikovmax/lulio-baby-tracker/actions/runs/46240895340) built, signed, and published the APK. Existing tags were not moved.
+- Downloaded `lulio-baby-tracker-v1.8.0.apk` (3,940,151 bytes); SHA-256 `b763d47980643a27480b23a4e2919dcb0a7a13bf38acb63ef7dfe40880f060d9`. `SHA256SUMS`, APK signature v2/v3, and zip alignment passed. The signer digest matched 1.7.3. Package `io.ionic.starter`, versionCode `1008000`, minSdk 24, targetSdk 36. Evidence in the Android checkout: `dist/android-release-verification/v1.8.0/`.
+- Verification included 10 native plugin tests and a disposable Android API 36 emulator: after the app was sent to Home, a forced execution of the registered periodic job fetched one synthetic delta, durably saved a completed sleep, and updated the native waking notification. The test used a debug APK with identical application source, not the signed Release APK. Physical installation, in-place upgrade, natural scheduling under power restrictions, and real-account exchange were not exercised.
+
 ### Android 1.7.3 publication receipt (2026-11-05)
 
 - **Release:** https://github.com/Chernikovmax/lulio-baby-tracker/releases/tag/v1.7.3 — published **2026-11-05T07:50:42Z**, not draft/prerelease. New immutable tag **`v1.7.3`** resolves to exactly **`eb8ce4028233a0096af5f228ca71b61b534a1fcc`**, parent **`40796520fc49eb2696ddf0d73b7c8dcfac80c143`**. Package/lock were already 1.7.3; no additional version commit, main change, merge, history rewrite or existing tag movement.
@@ -229,6 +235,13 @@ Published v1.4.0 CI [40173809891](https://github.com/Chernikovmax/lulio-baby-tra
 
 
 ## PWA → Yandex Object Storage
+
+### PWA 1.8.0 publication receipt (2026-11-29)
+
+- **Published:** https://lulio.website.yandexcloud.net/ from `d8c782b723222b955f5ccd119287a6c75025acf9` on `main`, the exact `v1.8.0` tag. The existing `lulio` bucket and authorized Cloud Shell were used; no objects were deleted or permissions changed.
+- The isolated PWA checkout passed TypeScript, production build, **157 tests / 23 files**, and a **12-step** Chromium rehearsal from 1.7.3 to 1.8.0 with the synthetic diary unchanged. The public-only archive `dist/lulio-pwa-v1.8.0-d8c782b.zip` has SHA-256 `b3c49b16771b2628ffbfa79e7d2410ab5dac1638351f37eb0df56ffc806a353a`.
+- Verified the complete 66-object 1.7.3 rollback baseline before publication. Cloud Shell applied 44 PUTs, with dependencies first and `ngsw.json` last. Independent public verification at **08:07:57 UTC** matched **65/65** current objects, the root route and a missing asset HTTP 404. All **42** prior immutable objects remained unchanged. The live `ngsw.json` SHA-256 is `408bbf8199dd0bf66e02d095178a325ece2f16bf290fe2701bcb2463f31c432c`.
+- The public Chromium smoke passed **11 steps**, including an offline process restart with the synthetic diary intact. Evidence in the PWA checkout: `dist/v1.8.0-public-verification.json`, `dist/v1.8.0-public-browser/`, `dist/v1.8.0-d8c782b-browser/`, and `dist/v1.8.0-cloud-publication.png`. Physical installed-PWA lifecycle and real Supabase usage were not tested.
 
 ### PWA 1.7.3 publication receipt (2026-11-05)
 
