@@ -4,12 +4,10 @@ import { Capacitor } from '@capacitor/core';
 import { Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EMPTY_YANDEX_CONFIG } from '../../core/models/yandex-sync.models';
 import { PwaService } from '../../core/services/pwa.service';
 import { StorageService } from '../../core/services/storage.service';
 import { SyncService } from '../../core/services/sync.service';
 import { TimerNotificationService } from '../../core/services/timer-notification.service';
-import { YandexSyncService } from '../../core/services/yandex-sync.service';
 import { SettingsPage } from './settings.page';
 
 vi.mock('@capacitor/filesystem', () => ({
@@ -26,7 +24,6 @@ function setup() {
     providers: [
       { provide: StorageService, useValue: { isLoading: signal(false), error: signal(null), profile: signal(null), exportBackup: async () => backup } },
       { provide: SyncService, useValue: { isLoading: signal(false), config: signal({ enabled: false, url: '', anonKey: '', familyId: '' }) } },
-      { provide: YandexSyncService, useValue: { isLoading: signal(false), busy: signal(false), config: signal(EMPTY_YANDEX_CONFIG), auth: { isLoading: signal(false) } } },
       { provide: TimerNotificationService, useValue: {} },
       { provide: PwaService, useValue: {} },
     ],
