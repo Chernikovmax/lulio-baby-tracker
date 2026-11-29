@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StorageService } from './storage.service';
 import { SyncService } from './sync.service';
 import type { SyncEntry, SyncResponse } from '../models/sync.models';
+import { runAndroidFamilyJob } from './android-family-sync';
 // Resolve the lazy client mock before fake-timer settling; module loading uses real I/O.
 import '@supabase/supabase-js';
 
@@ -25,7 +26,6 @@ describe('Экономный обмен Supabase', () => {
   let failExchange: boolean;
   let failJoin: boolean;
   let disposed: number;
-  let notify: (payload: { new: { version: number } }) => void;
   let calls: ExchangeArgs[];
   let exchangeGate: Promise<void> | null;
 
@@ -38,14 +38,8 @@ describe('Экономный обмен Supabase', () => {
     created = 0; disposed = 0;
     exchangeGate = null;
     vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visible ? 'visible' : 'hidden');
-    const channel = {
-      on: (_event: string, _filter: unknown, callback: typeof notify) => { notify = callback; return channel; },
-      subscribe: () => channel,
-    };
     client = {
       auth: { getSession: async () => ({ data: { session: {} }, error: null }), dispose: async () => { disposed++; } },
-      channel: () => channel,
-      removeChannel: async () => 'ok',
       rpc: async (name: string, args: ExchangeArgs) => {
         if (name === 'join_tracker_family') return { data: null, error: failJoin ? new Error('offline') : null };
         if (name !== 'exchange_tracker_family') throw new Error(`Unexpected RPC: ${name}`);
@@ -129,7 +123,7 @@ describe('Экономный обмен Supabase', () => {
       [`preparation:${id}`]: { revision, device, value: prep }, sleepRoutine: { revision, device, value: {
         version: 1, timeZone: 'UTC', nightStartFrom: '20:00', nightStartTo: '21:00', daytimeNaps: 3,
         dayPreparationMinutes: 10, nightPreparationMinutes: 20, assistantEnabled: true } } } };
-    notify({ new: { version: 2 } }); await settle();
+    await vi.advanceTimersByTimeAsync(5 * 60_000); await settle();
     expect(storage.sleepPreparations()).toEqual([prep]); expect(storage.activeTimers().sleepTimer).toBeNull();
     calls = []; await storage.cancelSleepPreparation(id); await settle();
     expect(calls[0].incoming[`preparation:${id}`].value).toMatchObject({ state: 'cancelled', sleepEventId: null });
@@ -147,7 +141,9 @@ describe('Экономный обмен Supabase', () => {
     expect(Object.keys(calls[0].incoming)).toEqual(['event:bottle']);
     expect(JSON.stringify(calls[0].incoming).length).toBeLessThan(1024);
     calls = [];
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(calls).toEqual([]);
+    await vi.advanceTimersByTimeAsync(60_000);
     await settle();
     expect(calls).toEqual([{ target_family: familyId, since_version: 1, incoming: {} }]);
   });
@@ -160,8 +156,7 @@ describe('Экономный обмен Supabase', () => {
     await storage.saveEvent(bottle);
     response = { version: 2, entries: { sleepTimer: { revision: Date.now() + 1000,
       device: 'ffffffff-ffff-4fff-bfff-ffffffffffff', value: { startedAt: bottle.startTime, isNightSleep: true } } } };
-    notify({ new: { version: 2 } });
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(35 * 60_000);
     await settle();
     expect(calls).toEqual([]);
     expect(storage.supabaseCheckpoint()!.pending['event:bottle'].value).toEqual(bottle);
@@ -172,10 +167,41 @@ describe('Экономный обмен Supabase', () => {
     expect(calls[0].incoming['event:bottle'].value).toEqual(bottle);
     expect(storage.activeTimers().sleepTimer).toEqual({ startedAt: bottle.startTime, isNightSleep: true });
     expect(storage.supabaseCheckpoint()!.pending).toEqual({});
+    expect(calls).toHaveLength(1);
+  });
+
+  it('сохраняет сон в скрытом Android-задании и обновляет отсчёт в шторке', async () => {
+    await connect();
+    visible = false;
+    document.dispatchEvent(new Event('visibilitychange'));
     calls = [];
-    notify({ new: { version: 2 } });
-    await settle();
-    expect(calls).toEqual([]);
+    const sleep = { id: 'remote-sleep', type: 'sleep', startTime: bottle.startTime,
+      endTime: '2026-10-20T12:30:00Z', updatedAt: '2026-10-20T12:30:00Z', isNightSleep: false };
+    response = { version: 2, entries: { 'event:remote-sleep': {
+      revision: Date.now(), device: 'ffffffff-ffff-4fff-bfff-ffffffffffff', value: sleep,
+    } } };
+    let timers: unknown;
+    const port: Parameters<typeof runAndroidFamilyJob>[0] = {
+      onmessage: null,
+      postMessage(message) {
+        const { id, operation, value } = JSON.parse(message);
+        const reply = (result: unknown) => port.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ id, value: result }) }));
+        switch (operation) {
+          case 'readConfig': void Preferences.get({ key: 'baby-tracker.sync.v1' }).then(result => reply(result.value)); break;
+          case 'readDiary': void Preferences.get({ key: 'baby-tracker.v1' }).then(result => reply(result.value)); break;
+          case 'writeDiary': void Preferences.set({ key: 'baby-tracker.v1', value }).then(() => reply(null)); break;
+          case 'updateTimers': timers = value; reply(null); break;
+          case 'preparationStatus': reply({ device: 'synthetic-device', generation: 2 }); break;
+          case 'preparationReconcile': reply(null); break;
+        }
+      },
+    };
+    await runAndroidFamilyJob(port);
+    expect(calls).toEqual([{ target_family: familyId, since_version: 1, incoming: {} }]);
+    expect(timers).toMatchObject({ sleepWake: { title: 'Бодрствование', startedAt: Date.parse(sleep.endTime) } });
+    await storage.refresh();
+    expect(storage.events()).toEqual([sleep]);
+    expect(storage.supabaseCheckpoint()?.version).toBe(2);
   });
 
   it('после сетевой ошибки сохраняет дельту и повторяет её с прежним курсором', async () => {
@@ -188,7 +214,7 @@ describe('Экономный обмен Supabase', () => {
     expect(storage.supabaseCheckpoint()!.pending['event:bottle'].value).toEqual(bottle);
     failExchange = false;
     calls = [];
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
     await settle();
     expect(calls[0].since_version).toBe(1);
     expect(calls[0].incoming['event:bottle'].value).toEqual(bottle);
@@ -241,7 +267,7 @@ describe('Экономный обмен Supabase', () => {
   it('освобождает клиента Supabase после каждой неудачной попытки подключения', async () => {
     failJoin = true;
     await connect();
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
     await settle();
     expect(created).toBeGreaterThan(1);
     expect(disposed).toBe(created);

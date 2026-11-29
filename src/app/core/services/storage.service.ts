@@ -16,6 +16,7 @@ import { calculateSleepForecast, type SleepForecast } from './sleep-forecast';
 import { cycleAnchorRevision, reconcileSleepPreparations } from './sleep-preparation';
 import { androidPreparationSupported, preparationNative } from './preparation-reminder.native';
 import { fenceWebReminderDiary } from './web-reminder-ledger';
+import { ANDROID_FAMILY_JOB } from './android-family-sync';
 
 interface StoredData extends TrackerData {
   sync?: SyncDocument;
@@ -33,9 +34,13 @@ export class StorageService {
   // Один снимок: завершение таймера и добавление события сохраняются атомарно.
   private readonly device = crypto.randomUUID();
   private readonly web = Capacitor.getPlatform() === 'web';
+  private readonly background = inject(ANDROID_FAMILY_JOB, { optional: true });
+  private readonly shared = this.web || !!this.background ||
+    (Capacitor.getPlatform() === 'android' && !!navigator.locks);
   private readonly initialRead = this.withDiaryLock(() => this.readStoredData(true));
   private async readStoredData(migrate = false): Promise<StoredData> {
-    const { value } = await Preferences.get({ key: STORAGE_KEY });
+    const value = await (this.background?.readDiary() ??
+      Preferences.get({ key: STORAGE_KEY }).then(result => result.value));
     if (value === null) return structuredClone(EMPTY_DATA);
     let parsed: unknown;
     try { parsed = JSON.parse(value); } catch { throw new Error('Не удалось прочитать сохранённые данные.'); }
@@ -63,8 +68,13 @@ export class StorageService {
       if (migrated.supabase) migrated.supabase = { ...migrated.supabase,
         pending: { ...migrated.supabase.pending, sleepRoutine: entry } };
     }
-    if (JSON.stringify(migrated) !== value) await Preferences.set({ key: STORAGE_KEY, value: JSON.stringify(migrated) });
+    const snapshot = JSON.stringify(migrated);
+    if (snapshot !== value) await this.writeStoredData(snapshot);
     return migrated;
+  }
+
+  private writeStoredData(snapshot: string): Promise<void> {
+    return this.background?.writeDiary(snapshot) ?? Preferences.set({ key: STORAGE_KEY, value: snapshot });
   }
   private readonly dataResource = resource({ loader: () => this.initialRead });
   private writes: Promise<void> = Promise.resolve();
@@ -87,9 +97,9 @@ export class StorageService {
   readonly supabaseCheckpoint = computed(() => this.dataResource.hasValue() ? this.dataResource.value().supabase ?? null : null);
 
   constructor() {
-    if (!this.web) return;
+    if (!this.web || this.background) return;
     const refresh = () => {
-      void this.commit(data => data).then(
+      void this.refresh().then(
         () => this.refreshError.set(undefined),
         error => this.refreshError.set(error),
       );
@@ -109,10 +119,12 @@ export class StorageService {
   }
 
   private withDiaryLock<T>(operation: () => Promise<T>): Promise<T> {
-    if (!this.web) return operation();
+    if (!this.shared) return operation();
     if (!navigator.locks) return Promise.reject(new Error('Для безопасного сохранения дневника откройте приложение по HTTPS в поддерживаемом браузере.'));
     return navigator.locks.request(STORAGE_KEY, operation);
   }
+
+  refresh(): Promise<void> { return this.commit(data => data); }
 
   async ready(): Promise<void> {
     const initial = await this.initialRead;
@@ -181,21 +193,21 @@ export class StorageService {
     const operation = this.writes.then(async () => {
       await this.ready();
       return this.withDiaryLock(async () => {
-        // PWA windows share Preferences, not their in-memory resource or write queue.
-        const current = this.web ? await this.readStoredData() : this.dataResource.value()!;
-        if (JSON.stringify(current) !== JSON.stringify(this.dataResource.value())) this.dataResource.value.set(current);
+        const current = this.shared ? await this.readStoredData() : this.dataResource.value()!;
+        const previousSnapshot = JSON.stringify(current);
+        if (this.shared && previousSnapshot !== JSON.stringify(this.dataResource.value())) this.dataResource.value.set(current);
         const next = transform(structuredClone(current));
         if (!isTrackerData(next)) throw new Error('Невозможно сохранить некорректные данные.');
         const snapshot = JSON.stringify(next);
-        if (snapshot === JSON.stringify(current)) return;
-        if (androidPreparationSupported()) {
+        if (snapshot === previousSnapshot) return;
+        if (!this.background && androidPreparationSupported()) {
           // Cancel and durably fence before the diary commit. A crash between stores misses
           // a reminder rather than publishing a superseded plan while JavaScript is closed.
           await preparationNative.preparationInvalidate();
         }
-        fenceWebReminderDiary();
+        if (!this.background) fenceWebReminderDiary();
         this.reminderGeneration.update(value => value + 1);
-        await Preferences.set({ key: STORAGE_KEY, value: snapshot });
+        await this.writeStoredData(snapshot);
         this.dataResource.value.set(JSON.parse(snapshot) as StoredData);
       });
     });

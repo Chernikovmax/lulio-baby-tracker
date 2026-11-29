@@ -4,7 +4,27 @@ import { App } from '@capacitor/app';
 import { StorageService } from './storage.service';
 import { SleepForecastService } from './sleep-forecast.service';
 import { androidPreparationSupported, preparationNative } from './preparation-reminder.native';
-import type { PreparationPlan, PreparationStatus } from '@baby-tracker/timer-notification';
+import type { PreparationPlan, PreparationStatus, TimerNotificationPlugin } from '@baby-tracker/timer-notification';
+import type { SleepForecast } from './sleep-forecast';
+
+export async function reconcilePreparationReminder(storage: StorageService, forecast: SleepForecast,
+  native: Pick<TimerNotificationPlugin, 'preparationStatus' | 'preparationReconcile'>): Promise<PreparationStatus> {
+  const status = await native.preparationStatus();
+  const anchor = forecast.anchor;
+  const key = anchor ? JSON.stringify([forecast.scope, anchor.id, status.device]) : null;
+  const suppressed = !!anchor && storage.sleepCycleSuppressions().some(item => item.scope === forecast.scope && item.anchorId === anchor.id);
+  const preparing = !!anchor && storage.sleepPreparations().some(item => item.scope === forecast.scope && item.anchorId === anchor.id && item.state !== 'cancelled');
+  let plan: PreparationPlan | null = null;
+  if (key && anchor && forecast.state === 'ready' && !suppressed && !preparing && forecast.preparationAt && forecast.predictedSleepAt) {
+    const due = Date.parse(forecast.preparationAt);
+    // Persist an opaque revision, not the forecast's raw diary/profile input tuple.
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(forecast.inputVersion)));
+    const revision = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+    plan = { key, scope: forecast.scope, cycle: anchor.id, revision,
+      due, expiry: Math.min(due + 600_000, Date.parse(forecast.predictedSleepAt), forecast.applicableUntil ? Date.parse(forecast.applicableUntil) : Infinity) };
+  }
+  return native.preparationReconcile({ generation: status.generation, plan, blockedKey: suppressed || preparing ? key : null });
+}
 
 @Service()
 export class PreparationReminderService {
@@ -57,24 +77,8 @@ export class PreparationReminderService {
   refresh(checkOpen = false): Promise<void> {
     if (!this.supported) return Promise.resolve();
     this.updates = this.updates.catch(() => undefined).then(() => this.storage.withCommittedSnapshot(async () => {
-      const status = await preparationNative.preparationStatus();
-      // The diary write queue is held through native reconciliation. A later commit
-      // durably fences this generation before changing any forecast inputs.
-      const forecast = this.forecasts.forecast();
-      const anchor = forecast.anchor;
-      const key = anchor ? JSON.stringify([forecast.scope, anchor.id, status.device]) : null;
-      const suppressed = !!anchor && this.storage.sleepCycleSuppressions().some(item => item.scope === forecast.scope && item.anchorId === anchor.id);
-      const preparing = !!anchor && this.storage.sleepPreparations().some(item => item.scope === forecast.scope && item.anchorId === anchor.id && item.state !== 'cancelled');
-      let plan: PreparationPlan | null = null;
-      if (key && anchor && forecast.state === 'ready' && !suppressed && !preparing && forecast.preparationAt && forecast.predictedSleepAt) {
-        const due = Date.parse(forecast.preparationAt);
-        // Persist an opaque revision, not the forecast's raw diary/profile input tuple.
-        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(forecast.inputVersion)));
-        const revision = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
-        plan = { key, scope: forecast.scope, cycle: anchor.id, revision,
-          due, expiry: Math.min(due + 600_000, Date.parse(forecast.predictedSleepAt), forecast.applicableUntil ? Date.parse(forecast.applicableUntil) : Infinity) };
-      }
-      this.status.set(await preparationNative.preparationReconcile({ generation: status.generation, plan, blockedKey: suppressed || preparing ? key : null }));
+      // A later commit fences this generation before changing any forecast inputs.
+      this.status.set(await reconcilePreparationReminder(this.storage, this.forecasts.forecast(), preparationNative));
       this.error.set('');
     })).then(async () => {
       if (checkOpen && (await preparationNative.preparationTakeOpen()).open) await this.router.navigateByUrl('/tabs/tracker');

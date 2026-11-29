@@ -9,7 +9,7 @@ A mobile application for parents of infants (from birth through 12+ months), rep
 - **Automatic suggestion of which breast to offer next.**
 - **Visual 24-hour sleep and feeding patterns** over 7, 14, or 30 days.
 - **Calendar of 10 developmental leaps**, calculated strictly from the estimated due date (EDD), not the actual birth date.
-- **Offline-first operation**, with optional real-time synchronization between both parents' phones via Supabase Realtime.
+- **Offline-first operation**, with optional family synchronization between both parents' phones via Supabase.
 - **Android launcher icon:** native resources in `android/app/src/main/res/` provide legacy PNGs for all five densities, adaptive layers for API 26+, and a monochrome layer for themed icons on API 33+. Both launcher variants use `@mipmap/ic_launcher` / `@mipmap/ic_launcher_round`; themed colors depend on launcher support and the user's theme setting.
 
 ## 2. Architecture and File Structure (`src/app/`)
@@ -26,7 +26,7 @@ src/app/
 │   └── services/
 │       ├── clock.service.ts         # Single zoneless clock ticker + visibilitychange handling
 │       ├── storage.service.ts       # Storage using resource() + @capacitor/preferences + JSON backups
-│       ├── sync.service.ts          # Optional parent-to-parent synchronization (Supabase Realtime)
+│       ├── sync.service.ts          # Optional parent-to-parent synchronization (Supabase)
 │       ├── active-timer.service.ts  # Timestamp-based live sleep and breastfeeding (left/right) timers
 │       ├── wake-window.service.ts   # Wake-window calculations, norms, time since feeding, breast linkedSignal
 │       └── leaps.service.ts         # EDD-based week and leap-phase calculations (stormy/sunny)
@@ -306,7 +306,7 @@ readonly bottleForm = form(this.bottleModel, (path) => {
 
 - Edit baby's name, birth date, and EDD using **Signal Forms**.
 - **Export backup to JSON** and **Import from JSON** buttons.
-- Family synchronization configuration: **Supabase URL**, **Anon Key**, and shared **`family_id`** for real-time timer sync between parents' devices.
+- Family synchronization configuration: **Supabase URL**, **Anon Key**, and shared **`family_id`** for diary and timer sync between parents' devices.
 
 ## 6. Implemented Core Contracts
 
@@ -405,7 +405,7 @@ readonly bottleForm = form(this.bottleModel, (path) => {
 2. The final schema has `tracker_families` (family UUID and server version only), `tracker_family_members`, and private `tracker_family_entries` (one latest register and last-changed server version per key). Member-only SELECT policies protect family metadata. Authenticated `join_tracker_family` and `exchange_tracker_family` RPCs enforce membership; direct client writes and direct register reads are not granted. Only the small family metadata row is in the `supabase_realtime` publication. Anonymous authentication supplies a device user; joining requires possession of the random shared family ID.
 3. Use matching project/family settings on both devices. HTTPS is required except loopback. Profile remains local; shared state includes events, both timers, whole routine, confirmed wakes and completeness assertions. Upgrade both clients before sharing the new facts.
 
-- `SyncService` starts with the application, not only when Settings opens. Postgres Changes carries only family metadata and triggers reconciliation when its version exceeds the durable local cursor. A 10-second catch-up interval runs only while the document is visible; visibility restoration and network restoration trigger immediate catch-up. Hidden documents start no new exchanges, although an in-flight response can still commit.
+- `SyncService` starts with the application, not only when Settings opens. Visible clients poll on startup, on returning to the screen, and every five minutes thereafter. Local outbox changes and manual refresh can exchange immediately. With family sync enabled, Android schedules best-effort background exchange every 30 minutes with network connectivity; it uses the same diary lock and cursor as the visible app, then refreshes native timer notifications. A hidden PWA starts no new exchanges.
 - `exchange_tracker_family(target_family, since_version, incoming)` accepts only the durable outbox, returns `{ version, entries }` for registers changed after the cursor, and returns an empty entries object on an unchanged poll. A cursor of zero fetches the initial snapshot. One family row lock covers incoming merges, a single server-version increment per changed transaction, and the delta read, so acknowledging a response cannot skip another committed write. Replaying an accepted write is idempotent. The per-register latest version is indexed; tombstones remain available to old/offline clients without retaining an unbounded transaction log.
 - Local storage remains authoritative for UI availability: writes are committed before signals change, without waiting for the network. The per-entity journal, Supabase cursor and pending registers are saved in the **same** `baby-tracker.v1` snapshot as events/timers. A response acknowledges only the revision/device pairs actually sent; edits made during the request remain pending. A failed local response commit leaves both cursor and outbox unchanged. Remote merges do not create local revisions. Old local journals initialize a version-zero outbox once; reconnects and process restarts preserve its checkpoint. Supabase metadata is separate from transport-independent journal packets and excluded from JSON backups.
 - Events are merged independently by ID; deletions are retained as null-valued tombstones. Sleep and breastfeeding are separate registers, preserving timestamp-based elapsed time, side switches and pauses. Stopping a timer sends its completed event and cleared timer in one SQL merge transaction.

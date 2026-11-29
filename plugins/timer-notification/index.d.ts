@@ -38,6 +38,7 @@ export interface TimerNotificationStatus {
 }
 
 export interface TimerNotificationPlugin {
+  scheduleFamilySync(options: { enabled: boolean }): Promise<void>;
   update(state: TimerNotificationState): Promise<TimerNotificationStatus>;
   /** Requests notification access, or opens settings if access is blocked. */
   requestAccess(): Promise<TimerNotificationStatus>;

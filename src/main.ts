@@ -7,15 +7,21 @@ import { Capacitor } from '@capacitor/core';
 
 import { routes } from './app/app.routes';
 import { AppComponent } from './app/app.component';
+import { androidFamilyJobPort, runAndroidFamilyJob } from './app/core/services/android-family-sync';
 
-bootstrapApplication(AppComponent, {
-  providers: [
-    provideServiceWorker('ngsw-worker.js', {
-      enabled: !isDevMode() && !Capacitor.isNativePlatform(),
-      registrationStrategy: 'registerImmediately',
-    }),
-    { provide: RouteReuseStrategy, useClass: IonicRouteStrategy },
-    provideIonicAngular(),
-    provideRouter(routes, withPreloading(PreloadAllModules), withComponentInputBinding()),
-  ],
-});
+const familyJob = androidFamilyJobPort();
+if (familyJob) {
+  void runAndroidFamilyJob(familyJob);
+} else {
+  void bootstrapApplication(AppComponent, {
+    providers: [
+      provideServiceWorker('ngsw-worker.js', {
+        enabled: !isDevMode() && !Capacitor.isNativePlatform(),
+        registrationStrategy: 'registerImmediately',
+      }),
+      { provide: RouteReuseStrategy, useClass: IonicRouteStrategy },
+      provideIonicAngular(),
+      provideRouter(routes, withPreloading(PreloadAllModules), withComponentInputBinding()),
+    ],
+  });
+}

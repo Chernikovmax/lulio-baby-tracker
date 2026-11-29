@@ -5,6 +5,8 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.Manifest;
 import android.app.Notification;
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
 import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -172,6 +174,24 @@ public class TimerNotificationPluginTest {
         assertEquals("Сон · пауза", onlyNotification().extras.getString(Notification.EXTRA_TITLE));
     }
 
+    @Test
+    public void familySyncUsesStablePersistedNetworkJobAndCancelsWhenDisabled() {
+        JobScheduler scheduler = activity.getSystemService(JobScheduler.class);
+        JSObject enable = new JSObject();
+        enable.put("enabled", true);
+        plugin.scheduleFamilySync(new Call(enable));
+        JobInfo first = scheduler.getPendingJob(FamilySyncScheduler.JOB_ID);
+        assertNotNull(first);
+        assertEquals(JobInfo.NETWORK_TYPE_ANY, first.getNetworkType());
+        assertEquals(1_800_000L, first.getIntervalMillis());
+        assertTrue(first.isPersisted());
+
+        JSObject disable = new JSObject();
+        disable.put("enabled", false);
+        plugin.scheduleFamilySync(new Call(disable));
+        assertNull(scheduler.getPendingJob(FamilySyncScheduler.JOB_ID));
+    }
+
     private JSObject timer(String title, Long startedAt, long elapsedSeconds) {
         JSObject result = new JSObject();
         result.put("title", title);
@@ -207,6 +227,7 @@ public class TimerNotificationPluginTest {
     private static class Call extends PluginCall {
         JSObject result;
         Call(JSObject data) { super(null, "TimerNotification", "test", "update", data); }
+        @Override public void resolve() { resolve(new JSObject()); }
         @Override public void resolve(JSObject value) { result = value; }
         @Override public void reject(String message, String code, Exception error, JSObject data) { throw new AssertionError(message, error); }
     }

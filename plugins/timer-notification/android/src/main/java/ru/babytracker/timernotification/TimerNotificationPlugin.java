@@ -3,16 +3,11 @@ package ru.babytracker.timernotification;
 import android.Manifest;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
-import android.os.SystemClock;
 import android.provider.Settings;
-import android.view.View;
-import android.widget.RemoteViews;
-import androidx.core.app.NotificationCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -21,7 +16,6 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
-import java.util.Locale;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -35,6 +29,39 @@ public class TimerNotificationPlugin extends Plugin {
     private static final int SLEEP_WAKE_ID = 1;
     private static final int FEEDING_ID = 2;
     private NotificationManager manager;
+    private static volatile boolean activityVisible;
+
+    @PluginMethod
+    public void scheduleFamilySync(PluginCall call) {
+        try {
+            FamilySyncScheduler.schedule(getContext(), Boolean.TRUE.equals(call.getBoolean("enabled", false)));
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Не удалось настроить семейную синхронизацию.");
+        }
+    }
+
+    @Override
+    protected void handleOnStart() {
+        super.handleOnStart();
+        activityVisible = true;
+        FamilySyncJobService.stopRunning();
+    }
+
+    @Override
+    protected void handleOnStop() {
+        activityVisible = false;
+        super.handleOnStop();
+    }
+
+    static boolean isActivityVisible() {
+        return activityVisible;
+    }
+
+    private void show(int id, JSONObject timer) throws JSONException {
+        TimerNotificationRenderer.show(getContext(), manager, TAG, id, timer);
+    }
+
     private SharedPreferences preferences;
 
     @Override
@@ -199,45 +226,4 @@ public class TimerNotificationPlugin extends Plugin {
         }
     }
 
-    private void show(int id, JSONObject timer) throws JSONException {
-        if (timer == null) {
-            manager.cancel(TAG, id);
-            return;
-        }
-        Intent intent = getContext().getPackageManager().getLaunchIntentForPackage(getContext().getPackageName());
-        if (intent == null) throw new IllegalArgumentException("No launcher activity");
-        intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent tap = PendingIntent.getActivity(getContext(), 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        RemoteViews content = new RemoteViews(getContext().getPackageName(), R.layout.notification_timer);
-        content.setTextViewText(R.id.timer_title, timer.getString("title"));
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(getContext(), CHANNEL)
-            .setSmallIcon(R.drawable.ic_tracker_timer)
-            .setContentTitle(timer.getString("title"))
-            .setContentIntent(tap)
-            .setOngoing(true)
-            .setAutoCancel(false)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setStyle(new NotificationCompat.DecoratedCustomViewStyle())
-            .setCustomContentView(content)
-            .setCustomBigContentView(content);
-        if (!timer.isNull("startedAt")) {
-            long startedAt = Math.min(timer.getLong("startedAt"), System.currentTimeMillis());
-            // Use a body chronometer: OEM notification headers may show only a timestamp.
-            long base = SystemClock.elapsedRealtime() - (System.currentTimeMillis() - startedAt);
-            content.setChronometer(R.id.timer_duration, base, null, true);
-            builder.setWhen(startedAt).setShowWhen(true).setUsesChronometer(false);
-        } else {
-            long seconds = Math.max(0, timer.getLong("elapsedSeconds"));
-            String elapsed = String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
-            content.setViewVisibility(R.id.timer_duration, View.GONE);
-            content.setViewVisibility(R.id.timer_paused_duration, View.VISIBLE);
-            content.setTextViewText(R.id.timer_paused_duration, elapsed);
-            builder.setShowWhen(false).setUsesChronometer(false).setContentText(elapsed);
-        }
-        manager.notify(TAG, id, builder.build());
-    }
 }

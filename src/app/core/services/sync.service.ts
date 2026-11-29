@@ -1,19 +1,21 @@
 import { DestroyRef, Service, computed, effect, inject, resource, signal, untracked } from '@angular/core';
+import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
-import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
+import { TimerNotification } from '@baby-tracker/timer-notification';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { environment } from '../../../environments/environment';
 import { SyncConfig, isSyncConfig, isSyncResponse } from '../models/sync.models';
 import { StorageService } from './storage.service';
+import { ANDROID_FAMILY_JOB } from './android-family-sync';
 
 const CONFIG_KEY = 'baby-tracker.sync.v1';
 const DEFAULT_CONFIG: SyncConfig = { enabled: false, url: '', anonKey: '', familyId: '' };
 const FAMILY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const FOREGROUND_POLL_MS = 5 * 60_000;
 interface Connection {
   client: SupabaseClient;
-  channel?: RealtimeChannel;
   scope: string;
   familyId: string;
-  connected: boolean;
   running: Promise<void> | null;
   requested: boolean;
 }
@@ -22,7 +24,10 @@ interface Connection {
 export class SyncService {
   private readonly storage = inject(StorageService);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly initialRead = Preferences.get({ key: CONFIG_KEY }).then(({ value }) => {
+  private readonly background = inject(ANDROID_FAMILY_JOB, { optional: true });
+  private readonly android = Capacitor.getPlatform() === 'android';
+  private readonly initialRead = (this.background?.readConfig() ??
+    Preferences.get({ key: CONFIG_KEY }).then(({ value }) => value)).then(value => {
     if (value === null) return { ...DEFAULT_CONFIG };
     const parsed: unknown = JSON.parse(value);
     if (!isSyncConfig(parsed)) throw new Error('Не удалось прочитать настройки синхронизации.');
@@ -39,6 +44,8 @@ export class SyncService {
   private configWrites: Promise<void> = Promise.resolve();
 
   constructor() {
+    this.destroyRef.onDestroy(() => { this.generation++; this.disconnect(); });
+    if (this.background) return;
     effect(() => {
       if (this.configResource.error()) {
         this.error.set('Не удалось прочитать настройки синхронизации. Локальный дневник доступен.');
@@ -46,35 +53,39 @@ export class SyncService {
       }
       if (!this.configResource.hasValue()) return;
       const config = this.config();
-      untracked(() => { void this.connect(config); });
+      untracked(() => {
+        if (this.android) {
+          void TimerNotification.scheduleFamilySync({ enabled: config.enabled && !!navigator.locks }).catch(() => undefined);
+        }
+        void this.connect(config);
+      });
     });
     effect(() => {
       const checkpoint = this.storage.supabaseCheckpoint();
       if (checkpoint && Object.keys(checkpoint.pending).length) untracked(() => this.requestSync());
     });
-    // Realtime is a hint; a small delta poll recovers missed notifications while visible.
-    const retry = () => {
+    const check = () => {
       if (!this.config().enabled || document.visibilityState === 'hidden') return;
       if (!this.connection && !this.connecting) void this.connect(this.config());
-      else this.requestSync();
+      else if (!this.connecting) void this.requestSync();
     };
     let interval: number | undefined;
     const visible = () => {
       clearInterval(interval);
       interval = undefined;
       if (document.visibilityState === 'hidden') return;
-      interval = window.setInterval(retry, 10_000);
-      retry();
+      interval = window.setInterval(check, FOREGROUND_POLL_MS);
+      if (this.android && navigator.locks) {
+        void this.storage.refresh().then(check, () => {
+          this.error.set('Не удалось прочитать обновлённый дневник.');
+        });
+      } else check();
     };
     visible();
-    globalThis.addEventListener('online', retry);
     document.addEventListener('visibilitychange', visible);
     this.destroyRef.onDestroy(() => {
       clearInterval(interval);
-      globalThis.removeEventListener('online', retry);
       document.removeEventListener('visibilitychange', visible);
-      this.generation++;
-      this.disconnect();
     });
   }
 
@@ -88,7 +99,17 @@ export class SyncService {
     }
   }
 
-  /** Await the exchange and its durable merge, not just a Realtime notification. */
+  async syncInBackground(): Promise<boolean> {
+    if (!this.background) return false;
+    await this.ready();
+    if (!this.config().enabled) return false;
+    await this.connect(this.config());
+    if (!this.connection) return false;
+    await this.requestSync();
+    return this.error() === null;
+  }
+
+  /** Await the exchange and its durable merge. */
   async synchronizeNow(): Promise<void> {
     await this.ready();
     await this.configWrites;
@@ -138,8 +159,6 @@ export class SyncService {
     const connection = this.connection;
     this.connection = null;
     if (!connection) return;
-    connection.connected = false;
-    if (connection.channel) void connection.client.removeChannel(connection.channel);
     connection.client.auth.dispose();
   }
 
@@ -155,7 +174,7 @@ export class SyncService {
     this.disconnect();
     this.error.set(null);
     if (!config.enabled) { this.status.set('Синхронизация выключена'); return; }
-    if (document.visibilityState === 'hidden') return;
+    if (!this.background && document.visibilityState === 'hidden') return;
     this.status.set('Подключение к семье…');
     let client: SupabaseClient | undefined;
     try {
@@ -163,43 +182,30 @@ export class SyncService {
       await this.storage.ready();
       if (generation !== this.generation) return;
       const scope = `${resolved.url}/${resolved.familyId}`;
-      await this.storage.configureSupabaseSync(scope);
+      if (this.background) {
+        // The foreground app has already established membership for this scope.
+        if (this.storage.supabaseCheckpoint()?.scope !== scope) return;
+      } else await this.storage.configureSupabaseSync(scope);
       const { createClient } = await import('@supabase/supabase-js');
       if (generation !== this.generation) return;
       client = createClient(resolved.url, resolved.anonKey, {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+        auth: { persistSession: true, autoRefreshToken: !this.background, detectSessionInUrl: false },
       });
       const { data: session, error: sessionError } = await client.auth.getSession();
       if (sessionError) throw sessionError;
       if (!session.session) {
+        if (this.background) { client.auth.dispose(); return; }
         const { error } = await client.auth.signInAnonymously();
         if (error) throw error;
       }
       if (generation !== this.generation) { client.auth.dispose(); return; }
-      const { error: joinError } = await client.rpc('join_tracker_family', { target_family: resolved.familyId });
-      if (joinError) throw joinError;
+      if (!this.background) {
+        const { error } = await client.rpc('join_tracker_family', { target_family: resolved.familyId });
+        if (error) throw error;
+      }
       if (generation !== this.generation) { client.auth.dispose(); return; }
-      const connection: Connection = { client, scope, familyId: resolved.familyId, connected: true, running: null, requested: false };
-      this.connection = connection;
-      connection.channel = client.channel(`family:${resolved.familyId}`, {
-        config: { postgres_changes_options: { wait: true } },
-      }).on('postgres_changes', {
-        event: 'UPDATE', schema: 'public', table: 'tracker_families', filter: `family_id=eq.${resolved.familyId}`,
-      }, payload => {
-        const version: unknown = payload.new['version'];
-        const checkpoint = this.storage.supabaseCheckpoint();
-        if (this.connection === connection && typeof version === 'number' &&
-          checkpoint?.scope === connection.scope && version > checkpoint.version) this.requestSync();
-      }).subscribe(status => {
-        if (this.connection !== connection) return;
-        if (status === 'SUBSCRIBED') {
-          connection.connected = true;
-          this.requestSync();
-        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-          this.status.set('Нет связи в реальном времени. Данные сохранены на устройстве.');
-        }
-      });
-      this.requestSync();
+      this.connection = { client, scope, familyId: resolved.familyId, running: null, requested: false };
+      if (!this.background) void this.requestSync();
     } catch {
       client?.auth.dispose();
       if (generation !== this.generation) return;
@@ -211,7 +217,7 @@ export class SyncService {
 
   private requestSync(): Promise<void> {
     const connection = this.connection;
-    if (!connection?.connected || document.visibilityState === 'hidden') return Promise.resolve();
+    if (!connection || (!this.background && document.visibilityState === 'hidden')) return Promise.resolve();
     connection.requested = true;
     connection.running ??= Promise.resolve().then(() => this.synchronize(connection));
     return connection.running;
@@ -219,7 +225,8 @@ export class SyncService {
 
   private async synchronize(connection: Connection): Promise<void> {
     try {
-      while (connection.requested && this.connection === connection && document.visibilityState !== 'hidden') {
+      while (connection.requested && this.connection === connection &&
+        (this.background || document.visibilityState !== 'hidden')) {
         connection.requested = false;
         const checkpoint = this.storage.supabaseCheckpoint();
         if (!checkpoint || checkpoint.scope !== connection.scope) return;

@@ -4,6 +4,28 @@ import { Capacitor } from '@capacitor/core';
 import { TimerNotification, type TimerNotificationState, type TimerNotificationStatus } from '@baby-tracker/timer-notification';
 import { StorageService } from './storage.service';
 import { WakeWindowService } from './wake-window.service';
+import type { ActiveTimerState } from '../models/tracker.models';
+
+// Only source timestamps are used: Android System UI ticks the clock.
+export function liveTimerState({ sleepTimer: sleep, breastTimer: breast }: ActiveTimerState,
+  lastWake: string | null): TimerNotificationState {
+  const accumulated = !breast ? 0 : breast.activeSide === 'left'
+    ? breast.accumulatedLeftSec + Math.floor(breast.accumulatedRightSec)
+    : breast.accumulatedRightSec + Math.floor(breast.accumulatedLeftSec);
+  const sleepPausedMs = sleep?.pauses?.reduce((total, pause) => total + Date.parse(pause.endTime) - Date.parse(pause.startTime), 0) ?? 0;
+  return {
+    sleepWake: sleep
+      ? { title: `${sleep.isNightSleep ? 'Ночной сон' : 'Дневной сон'}${sleep.pausedAt ? ' · пауза' : ''}`,
+        startedAt: sleep.pausedAt ? null : Date.parse(sleep.startedAt) + sleepPausedMs,
+        elapsedSeconds: sleep.pausedAt ? Math.floor((Date.parse(sleep.pausedAt) - Date.parse(sleep.startedAt) - sleepPausedMs) / 1000) : 0 }
+      : lastWake ? { title: 'Бодрствование', startedAt: Date.parse(lastWake), elapsedSeconds: 0 } : null,
+    breastfeeding: breast ? {
+      title: breast.activeSide === null ? 'Грудное кормление · пауза' : `Кормление · ${breast.activeSide === 'left' ? 'левая' : 'правая'} грудь`,
+      startedAt: breast.currentSideStartedAt === null ? null : Date.parse(breast.currentSideStartedAt) - accumulated * 1000,
+      elapsedSeconds: Math.floor(breast.accumulatedLeftSec) + Math.floor(breast.accumulatedRightSec),
+    } : null,
+  };
+}
 
 @Service()
 export class TimerNotificationService {
@@ -16,27 +38,9 @@ export class TimerNotificationService {
   readonly requesting = signal(false);
   private updates: Promise<void> = Promise.resolve();
 
-  // Only source timestamps are observed: the Android System UI ticks the clock.
-  private readonly state = computed<TimerNotificationState>(() => {
-    const { sleepTimer: sleep, breastTimer: breast } = this.storage.activeTimers();
-    const lastWake = sleep ? null : this.wake.lastSleepEnd();
-    // Match the UI: completed seconds on the inactive breast, fractional seconds on the active one.
-    const accumulated = !breast ? 0 : breast.activeSide === 'left'
-      ? breast.accumulatedLeftSec + Math.floor(breast.accumulatedRightSec)
-      : Math.floor(breast.accumulatedLeftSec) + breast.accumulatedRightSec;
-    const sleepPausedMs = sleep?.pauses?.reduce((total, pause) => total + Date.parse(pause.endTime) - Date.parse(pause.startTime), 0) ?? 0;
-    return {
-      sleepWake: sleep
-        ? { title: `${sleep.isNightSleep ? 'Ночной сон' : 'Дневной сон'}${sleep.pausedAt ? ' · пауза' : ''}`,
-          startedAt: sleep.pausedAt ? null : Date.parse(sleep.startedAt) + sleepPausedMs,
-          elapsedSeconds: sleep.pausedAt ? Math.floor((Date.parse(sleep.pausedAt) - Date.parse(sleep.startedAt) - sleepPausedMs) / 1000) : 0 }
-        : lastWake ? { title: 'Бодрствование', startedAt: Date.parse(lastWake), elapsedSeconds: 0 } : null,
-      breastfeeding: breast ? {
-        title: breast.activeSide === null ? 'Грудное кормление · пауза' : `Кормление · ${breast.activeSide === 'left' ? 'левая' : 'правая'} грудь`,
-        startedAt: breast.currentSideStartedAt === null ? null : Date.parse(breast.currentSideStartedAt) - accumulated * 1000,
-        elapsedSeconds: Math.floor(breast.accumulatedLeftSec) + Math.floor(breast.accumulatedRightSec),
-      } : null,
-    };
+  private readonly state = computed(() => {
+    const timers = this.storage.activeTimers();
+    return liveTimerState(timers, timers.sleepTimer ? null : this.wake.lastSleepEnd());
   });
 
   constructor() {
