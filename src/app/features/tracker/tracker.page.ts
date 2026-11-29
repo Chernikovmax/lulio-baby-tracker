@@ -12,7 +12,6 @@ import { sleepIntervals } from '../../core/models/tracker.models';
 import { ClockService } from '../../core/services/clock.service';
 import { StorageService } from '../../core/services/storage.service';
 import { SyncService } from '../../core/services/sync.service';
-import { YandexSyncService } from '../../core/services/yandex-sync.service';
 import { DurationFormatPipe } from '../../shared/pipes/duration-format.pipe';
 import type { QuickAction } from '../../shared/components/quick-action-dock/quick-action-dock.component';
 import { LiveStatusBannerComponent } from '../../shared/components/live-status-banner/live-status-banner.component';
@@ -45,7 +44,6 @@ export class TrackerPage {
   private readonly storage = inject(StorageService);
   private readonly clock = inject(ClockService);
   private readonly sync = inject(SyncService);
-  private readonly yandex = inject(YandexSyncService);
   readonly refreshing = signal(false);
   readonly refreshMessage = signal('');
   readonly refreshError = signal(false);
@@ -185,14 +183,7 @@ export class TrackerPage {
     this.refreshMessage.set('Отправляем и получаем изменения…');
     try {
       await this.sync.ready();
-      await this.yandex.ready();
-      await this.storage.whenIdle();
-      if (this.yandex.config().enabled) {
-        await this.yandex.synchronize();
-        if (this.yandex.busy()) throw new Error('Настройки Яндекс Диска меняются. Повторите обновление после завершения.');
-        if (this.yandex.error()) throw new Error(this.yandex.error());
-        this.refreshMessage.set(this.yandex.status());
-      } else if (this.sync.config().enabled) {
+      if (this.sync.config().enabled) {
         await this.sync.synchronizeNow();
         this.refreshMessage.set('Дневник обновлён: локальные изменения отправлены, доступные семейные изменения получены.');
       } else {

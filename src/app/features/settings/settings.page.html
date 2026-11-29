@@ -1,216 +1,195 @@
 <ion-header><ion-toolbar><ion-title>Настройки</ion-title></ion-toolbar></ion-header>
 <ion-content>
   <main class="page">
-    <h1>Профиль и данные</h1>
-    <section aria-labelledby="theme-title">
-      <h2 id="theme-title">Тема оформления</h2>
-      <p class="hint">Спокойные цвета для ночного использования. Выбор сохраняется только на этом устройстве, не передаётся семье и не входит в резервную копию.</p>
-      <div class="theme-options" role="group" aria-label="Тема оформления" [attr.aria-busy]="theme.loading() || theme.saving()">
-        @for (option of theme.options; track option.id) {
-          <button type="button" class="theme-option" [attr.aria-pressed]="theme.selected() === option.id" [disabled]="theme.loading() || theme.saving() || !!theme.loadError()" (click)="theme.select(option.id)">
-            <strong>{{ option.label }}</strong><span>{{ option.description }}</span>
-          </button>
-        }
-      </div>
-      @if (theme.loading()) { <p role="status">Загружаем тему…</p> }
-      @if (theme.saving()) { <p role="status">Сохраняем тему…</p> }
-      @if (theme.loadError()) {
-        <p class="error" role="alert">Не удалось загрузить тему устройства.</p>
-        <ion-button fill="outline" (click)="theme.retry()">Повторить загрузку темы</ion-button>
-      }
-      @if (theme.error()) { <p class="error" role="alert">{{ theme.error() }}</p> }
-    </section>
-    @if (pwa.web) {
-      <section aria-labelledby="pwa-title">
-        <h2 id="pwa-title">Приложение на iPhone и офлайн</h2>
-        <p class="hint">В Safari: «Поделиться» → «На экран Домой» → «Добавить». Откройте установленное приложение с интернетом и дождитесь загрузки перед первым запуском без сети.</p>
-        <p class="hint">Дневник хранится в этом браузере, а не на сайте. iOS может удалить хранилище; регулярно скачивайте JSON-копию ниже. Safari и установленное приложение могут иметь разные данные.</p>
-        <p role="status">{{ pwa.persistence() === 'granted' ? 'Браузер разрешил постоянное хранение. Это не заменяет резервную копию.' : 'Постоянное хранение не гарантировано.' }}</p>
-        <ion-button expand="block" fill="outline" (click)="pwa.requestPersistence()">Запросить сохранение хранилища</ion-button>
-        <ion-button expand="block" fill="outline" [disabled]="pwa.busy()" (click)="pwa.checkForUpdate()">Проверить обновление</ion-button>
-        @if (pwa.message()) { <p role="status">{{ pwa.message() }}</p> }
-        <p class="hint">Веб-версия не выполняет таймеры и синхронизацию дневника в фоне. Отдельные облачные напоминания ниже требуют настройки сервера, приглашения и явного согласия. При возвращении время пересчитывается по сохранённой дате старта.</p>
-        <p class="hint">Обмен через Яндекс Диск в браузере не подтверждён на реальных аккаунтах и зависит от CORS. Сессия хранится только в памяти: после перезапуска или обновления нужен новый вход. Не полагайтесь на него как на единственную копию дневника.</p>
-      </section>
-    }
+    <h1>Категории настроек</h1>
     @if (loading()) { <p role="status">Загружаем сохранённые данные…</p> }
     @if (storage.isLoading()) { <p class="hint">Подготавливаем локальное хранилище…</p> }
-    <section aria-labelledby="profile-title">
-      <h2 id="profile-title">Профиль малыша</h2>
-      <form (submit)="$event.preventDefault(); saveProfile()" novalidate>
-        <label for="baby-name">Имя малыша</label>
-        <input id="baby-name" autocomplete="given-name" [formField]="profileForm.name">
-        <label for="baby-birth">Дата рождения · для возраста и норм бодрствования</label>
-        <input id="baby-birth" type="date" [max]="maxDate" [formField]="profileForm.birthDate">
-        <label for="baby-due">Предполагаемая дата родов (ПДР) · только календарь скачков развития</label>
-        <input id="baby-due" type="date" [formField]="profileForm.dueDate">
-        <label for="baby-gender">Пол малыша</label>
-        <select id="baby-gender" [formField]="profileForm.gender">
-          <option value="boy">Мальчик</option>
-          <option value="girl">Девочка</option>
-        </select>
-        @if (profileError()) { <p class="error" role="alert">{{ profileError() }}</p> }
-        @if (profileMessage()) { <p class="success" role="status">{{ profileMessage() }}</p> }
-        <ion-button type="submit" expand="block" [disabled]="saving() || loading()">{{ saving() ? 'Сохраняем…' : 'Сохранить профиль' }}</ion-button>
-      </form>
-    </section>
-
-    <section aria-labelledby="routine-title">
-      <h2 id="routine-title">Индивидуальный режим сна</h2>
-      <p class="hint">Общий режим семьи, не медицинское расписание. Количество снов — ориентир, дополнительный сон не запрещён. Подготовка — выбор родителя, а не назначение.</p>
-      <p id="routine-zone-hint" class="hint">Выберите часовой пояс явно, например Europe/Moscow, Asia/Yekaterinburg или UTC. При поездке он не меняется автоматически. Смена пояса не изменяет даты записей и таймеры.</p>
-      @if (storage.sleepRoutine(); as routine) {
-        <p role="status">Сохранено: {{ routine.nightStartFrom }}–{{ routine.nightStartTo }} · {{ routine.timeZone }} · дневных снов: {{ routine.daytimeNaps }}.</p>
-      } @else {
-        <p role="status">Режим ещё не задан. Часовой пояс не выбран, помощник выключен.</p>
-      }
-      <form (submit)="$event.preventDefault(); saveRoutine()" novalidate>
-        <label for="routine-zone">Часовой пояс IANA</label>
-        <input id="routine-zone" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="routine-zone-hint" placeholder="Europe/Moscow" [formField]="routineForm.timeZone">
-        <label for="routine-night-from">Желаемое начало ночного сна · от</label>
-        <input id="routine-night-from" type="time" [formField]="routineForm.nightStartFrom" aria-describedby="routine-night-hint">
-        <label for="routine-night-to">Желаемое начало ночного сна · до</label>
-        <input id="routine-night-to" type="time" [formField]="routineForm.nightStartTo" aria-describedby="routine-night-hint">
-        <p id="routine-night-hint" class="hint">Диапазон начала сна, не длительность ночи. Может переходить через полночь: 23:00–01:00. Границы должны различаться.</p>
-        <label for="routine-naps">Количество дневных снов · 0–12</label>
-        <input id="routine-naps" type="number" step="1" [formField]="routineForm.daytimeNaps">
-        <label for="routine-day-preparation">Подготовка днём · минут, 0–180</label>
-        <input id="routine-day-preparation" type="number" step="1" [formField]="routineForm.dayPreparationMinutes">
-        <label for="routine-night-preparation">Подготовка к ночи · минут, 0–180</label>
-        <input id="routine-night-preparation" type="number" step="1" [formField]="routineForm.nightPreparationMinutes">
-        <label class="checkbox-row"><input id="routine-assistant" type="checkbox" [formField]="routineForm.assistantEnabled">Включить помощника сна для семьи</label>
-        <p class="hint">Помощник рассчитывает ориентир и позволяет отдельно отметить подготовку. Этот семейный флажок не запрашивает разрешений и не включает уведомления. Настройки доставки каждого телефона остаются отдельными.</p>
-        @if (routineError()) { <p class="error" role="alert">{{ routineError() }}</p> }
-        @if (routineMessage()) { <p class="success" role="status">{{ routineMessage() }}</p> }
-        <ion-button type="submit" expand="block" [disabled]="routineSaving() || storage.isLoading() || !!storage.error()">{{ routineSaving() ? 'Сохраняем…' : 'Сохранить режим' }}</ion-button>
-      </form>
-      <p class="hint">Полученные семейные изменения и импорт обновляют форму. Несохранённые правки не передаются. Перед ручным обменом через Яндекс Диск сохраните режим и синхронизируйте оба телефона.</p>
-    </section>
-
-    <section aria-labelledby="preparation-reminders-title">
-      <h2 id="preparation-reminders-title">Напоминание о подготовке ко сну</h2>
-      <p class="hint">Одно напоминание на цикл на этом устройстве. Без имени ребёнка; нажатие открывает актуальную карточку без запуска сна. Выбор этого телефона не передаётся семье и не включается из резервной копии.</p>
-      <p role="status">{{ preparationReminders.description() }}</p>
-      @if (preparationReminders.supported) {
-        <ion-button expand="block" [disabled]="preparationReminders.busy()" (click)="preparationReminders.setEnabled(!preparationReminders.status()?.enabled)">{{ preparationReminders.status()?.enabled ? 'Выключить на этом Android' : 'Включить на этом Android' }}</ion-button>
-        <ion-button expand="block" fill="outline" [disabled]="preparationReminders.busy()" (click)="preparationReminders.settings(false)">Разрешение и канал подготовки</ion-button>
-        <p class="hint">Доступ к точным сигналам: {{ preparationReminders.status()?.exact ? 'разрешён' : 'нет' }}. Без него ОС может задержать сигнал вплоть до часа и дольше при энергосбережении; после срока актуальности он не показывается.</p>
-        <ion-button expand="block" fill="outline" [disabled]="preparationReminders.busy()" (click)="preparationReminders.settings(true)">Настроить точные сигналы</ion-button>
-        <p class="hint">Нет гарантии доставки при выключенном телефоне, запрете уведомлений, «Не беспокоить», принудительной остановке или закрытом Private Space. После возврата восстанавливаются только будущие актуальные сигналы, не пропущенные.</p>
-      }
-    </section>
-    <app-web-reminder-settings />
-
-    @if (timerNotifications.supported) {
-      <section aria-labelledby="timer-notifications-title">
-        <h2 id="timer-notifications-title">Таймеры в шторке Android</h2>
-        <p class="hint">Сон или бодрствование и активное грудное кормление отображаются без звука и вибрации. Счётчик обновляет Android, даже когда приложение свёрнуто. Нажатие на уведомление открывает дневник.</p>
-        <p role="status">{{ timerNotifications.status() === null ? 'Проверяем доступ к уведомлениям…' : timerNotifications.status()?.enabled ? 'Уведомления таймеров разрешены.' : 'Уведомления выключены. Разрешите их в настройках Android.' }}</p>
-        <ion-button expand="block" fill="outline" [disabled]="timerNotifications.requesting()" (click)="timerNotifications.requestAccess()">{{ timerNotifications.requesting() ? 'Открываем…' : timerNotifications.status()?.permission === 'prompt' ? 'Разрешить уведомления' : 'Настройки уведомлений' }}</ion-button>
-        @if (timerNotifications.error()) { <p class="error" role="status">{{ timerNotifications.error() }}</p> }
-      </section>
-    }
-
-    <section aria-labelledby="backup-title">
-      <h2 id="backup-title">Резервная копия</h2>
-      <p class="hint">Экспортируйте все записи и настройки малыша в JSON. При восстановлении текущая база данных будет полностью заменена.</p>
-      <ion-button expand="block" fill="outline" [disabled]="exportBusy()" (click)="exportBackup()">{{ exportBusy() ? 'Подготавливаем…' : 'Скачать резервную копию' }}</ion-button>
-      <input #backupFile id="backup-file" type="file" hidden accept=".json,application/json" [disabled]="importing()" (change)="chooseBackup($event)">
-      <ion-button expand="block" fill="outline" [disabled]="importing()" (click)="backupFile.click()">Импортировать из JSON</ion-button>
-      @if (backupError()) { <p class="error" role="alert">{{ backupError() }}</p> }
-      @if (backupMessage()) { <p class="success" role="status">{{ backupMessage() }}</p> }
-      @if (confirmImport()) {
-        <div class="confirmation" role="region" aria-labelledby="confirm-title" aria-describedby="confirm-description">
-          <h3 id="confirm-title">Заменить все данные?</h3>
-          <p id="confirm-description">Профиль, события, активные таймеры, режим, подтверждения пробуждений и полноты истории будут заменены содержимым резервной копии; помощник после импорта выключен. При включённой синхронизации замена затронет и семью. Это действие нельзя отменить.</p>
-          <ion-button expand="block" color="danger" [disabled]="importing()" (click)="replaceFromBackup()">{{ importing() ? 'Восстанавливаем…' : 'Подтвердить замену' }}</ion-button>
-          <ion-button expand="block" fill="outline" [disabled]="importing()" (click)="cancelImport()">Отмена</ion-button>
-        </div>
-      }
-    </section>
-
-    <section aria-labelledby="yandex-title" [attr.aria-busy]="yandexBusy()">
-      <h2 id="yandex-title">Яндекс Диск · ручной обмен</h2>
-      <p class="hint">Общая закрытая папка с правом «Редактирование» для обоих родителей. Каждый входит в свой Яндекс ID. Передающий родитель синхронизирует первым, принимающий — после него. Отправляются события, удаления, активные таймеры и режим сна, но не профиль малыша, разрешения или настройки доставки устройства. Оба клиента должны поддерживать режим сна.</p>
-      <p class="hint">Разрешения Яндекса дают приложению чтение и запись всего Диска; приложение обращается только к выбранной папке. Пароль и Client Secret не нужны.</p>
-      @if (!yandex.auth.native) {
-        <p class="hint">В браузере сессия хранится только в памяти вкладки: после перезагрузки войдите снова. Для постоянного защищённого входа используйте приложение Android/iOS. Браузерные запросы также зависят от CORS Яндекса.</p>
-      }
-      @if (yandex.loadError() || yandex.auth.loadError()) {
-        <p class="error" role="alert">Не удалось загрузить настройки или защищённую сессию Яндекса. Локальный дневник доступен. Перезапустите приложение.</p>
-      }
-      <form (submit)="$event.preventDefault(); yandex.connect(yandexModel())" novalidate>
-        <label for="yandex-client">ClientID OAuth-приложения</label>
-        <input id="yandex-client" [formField]="yandexForm.clientId" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="yandex-login-hint">
-        <p id="yandex-login-hint" class="hint">Настройте Redirect URI: https://oauth.yandex.ru/verification_code. Пошаговая инструкция — в README проекта.</p>
-        <ion-button type="button" expand="block" fill="outline" [disabled]="yandexBusy()" (click)="startYandexLogin()">{{ yandex.auth.connected() ? 'Войти в Яндекс заново' : 'Войти в Яндекс' }}</ion-button>
-        <label for="yandex-folder">Путь к общей папке на вашем Диске</label>
-        <input id="yandex-folder" [formField]="yandexForm.folderPath" autocomplete="off" placeholder="/Baby Tracker">
-        <ion-button type="button" fill="outline" [disabled]="yandexBusy() || !yandex.auth.connected() || yandex.config().enabled" (click)="browseYandexFolders('/')">Выбрать папку на Диске</ion-button>
-        @if (browsingPath()) {
-          <nav aria-label="Выбор общей папки">
-            <p class="hint">{{ browsingPath() }}</p>
-            <ion-button type="button" fill="outline" [disabled]="yandexBusy()" (click)="browseYandexFolders('/')">В корень Диска</ion-button>
-            @for (folder of folderItems(); track folder.path) {
-              <ion-button type="button" expand="block" fill="clear" [disabled]="yandexBusy()" (click)="browseYandexFolders(folder.path)">{{ folder.name }}</ion-button>
-            } @empty { <p class="hint">Вложенных папок нет.</p> }
-            <ion-button type="button" expand="block" [disabled]="yandexBusy() || browsingPath() === '/'" (click)="chooseYandexFolder()">Использовать эту папку</ion-button>
-          </nav>
-        }
-        <label for="yandex-family">Общий идентификатор дневника · UUID v4</label>
-        <input id="yandex-family" [formField]="yandexForm.familyId" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="yandex-family-hint">
-        <p id="yandex-family-hint" class="hint">Создайте на первом телефоне и перенесите на второй без изменений. Это не пароль: доступ определяется правами общей папки.</p>
-        <ion-button type="button" fill="outline" [disabled]="yandexBusy() || yandex.config().enabled" (click)="createYandexFamilyId()">Создать идентификатор дневника</ion-button>
-        <ion-button type="submit" expand="block" [disabled]="yandexBusy() || !yandex.auth.connected() || yandex.config().enabled || sync.config().enabled">Подключить общую папку</ion-button>
-      </form>
-      @if (yandex.auth.awaitingCode()) {
-        <form (submit)="$event.preventDefault(); finishYandexLogin()" novalidate>
-          <p class="hint">Войдите в браузере под своим аккаунтом, разрешите доступ и скопируйте код подтверждения целиком, включая буквы и цифры. Вернитесь сюда в течение 10 минут, не закрывая приложение.</p>
-          @if (yandex.auth.authorizationUrl()) {
-            <a [href]="yandex.auth.authorizationUrl()" target="_blank" rel="noopener noreferrer">Открыть страницу входа в Яндекс</a>
-          }
-          <label for="yandex-code">Код подтверждения из браузера</label>
-          <input id="yandex-code" [formField]="codeForm.code" inputmode="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false">
-          <ion-button type="submit" expand="block" [disabled]="yandexBusy()">Подтвердить вход</ion-button>
-          <ion-button type="button" fill="outline" [disabled]="yandexBusy()" (click)="yandex.auth.cancel(); codeModel.set({ code: '' })">Отменить вход</ion-button>
+    <details class="category" name="settings-category">
+      <summary>Профиль малыша</summary>
+      <section aria-label="Профиль малыша">
+        <form (submit)="$event.preventDefault(); saveProfile()" novalidate>
+          <label for="baby-name">Имя малыша</label>
+          <input id="baby-name" autocomplete="given-name" [formField]="profileForm.name">
+          <label for="baby-birth">Дата рождения · для возраста и норм бодрствования</label>
+          <input id="baby-birth" type="date" [max]="maxDate" [formField]="profileForm.birthDate">
+          <label for="baby-due">Предполагаемая дата родов (ПДР) · только календарь скачков развития</label>
+          <input id="baby-due" type="date" [formField]="profileForm.dueDate">
+          <label for="baby-gender">Пол малыша</label>
+          <select id="baby-gender" [formField]="profileForm.gender">
+            <option value="boy">Мальчик</option>
+            <option value="girl">Девочка</option>
+          </select>
+          @if (profileError()) { <p class="error" role="alert">{{ profileError() }}</p> }
+          @if (profileMessage()) { <p class="success" role="status">{{ profileMessage() }}</p> }
+          <ion-button type="submit" expand="block" [disabled]="saving() || loading()">{{ saving() ? 'Сохраняем…' : 'Сохранить профиль' }}</ion-button>
         </form>
-      }
-      <div aria-live="polite" aria-atomic="true">
-        @if (yandex.auth.connected()) { <p class="success">Вход в Яндекс выполнен.</p> }
-        @if (yandex.config().enabled) {
-          <p class="hint">{{ yandex.pending() ? 'Есть изменения, ещё не подтверждённые на Диске.' : 'Локальные изменения отправлены. Новые записи другого родителя проверяются только по кнопке.' }}</p>
-        }
-        @if (yandex.config().lastSyncAt) { <p class="hint">Последний успешный обмен: {{ yandex.config().lastSyncAt | date:'dd.MM.yyyy HH:mm:ss' }}</p> }
-        @if (yandex.status()) { <p class="hint">{{ yandex.status() }}</p> }
-      </div>
-      @if (yandex.error()) { <p class="error" role="alert">{{ yandex.error() }}</p> }
-      @if (yandexActionError()) { <p class="error" role="alert">{{ yandexActionError() }}</p> }
-      <ion-button expand="block" [disabled]="yandexBusy() || !yandex.config().enabled || !yandex.auth.connected() || syncSaving()" (click)="yandex.synchronize()">{{ yandex.busy() ? 'Выполняем обмен…' : 'Синхронизировать' }}</ion-button>
-      <p class="hint">Без сети записи остаются на телефоне. Если оба родителя нажали одновременно, после завершения повторите обмен. Служебные JSON-файлы в папке не редактируйте и не удаляйте.</p>
-      @if (yandex.config().enabled || yandex.auth.connected()) {
-        <ion-button expand="block" fill="outline" [disabled]="yandexBusy()" (click)="yandex.disconnect()">Отключить Яндекс Диск на этом телефоне</ion-button>
-        <p class="hint">Неотправленные изменения останутся локально. Перед сменой способа синхронизации завершите обмен на обоих телефонах. Отключение не удаляет файлы и не отзывает разрешение в Яндекс ID.</p>
-      }
-    </section>
+      </section>
+    </details>
 
-    <section aria-labelledby="sync-title">
-      <h2 id="sync-title">Supabase · автоматический обмен</h2>
-      <p class="hint">Синхронизация необязательна: дневник работает без интернета. Выполните миграцию базы Supabase и включите анонимный вход. Укажите адрес проекта, публичный анонимный ключ и одинаковый случайный UUID v4 семьи на обоих устройствах. Не используйте ключ с правами администратора. Идентификатор семьи — секрет приглашения: передавайте его только доверенному человеку.</p>
-      <form (submit)="$event.preventDefault(); saveSync()" novalidate>
-        <label class="checkbox-row"><input type="checkbox" [formField]="syncForm.enabled">Включить автоматическую синхронизацию Supabase</label>
-        <label for="sync-url">Адрес проекта Supabase</label><input id="sync-url" type="url" autocomplete="url" [formField]="syncForm.url" placeholder="https://…supabase.co">
-        <label for="sync-key">Публичный анонимный ключ Supabase</label><input id="sync-key" type="password" autocomplete="new-password" [formField]="syncForm.anonKey">
-        <label for="family-id">Общий идентификатор семьи</label>
-        <p id="family-hint" class="hint">Случайный UUID v4 — секрет приглашения, одинаковый на обоих устройствах.</p>
-        <input id="family-id" [formField]="syncForm.familyId" autocomplete="off" aria-describedby="family-hint defaults-hint" placeholder="UUID v4">
-        <ion-button type="button" fill="outline" [disabled]="syncSaving()" (click)="createFamilyId()">Создать идентификатор семьи</ion-button>
-        <p id="defaults-hint" class="hint">Пустые поля используют значения по умолчанию приложения.</p>
-        @if (sync.status()) { <p class="hint" role="status">{{ sync.status() }}</p> }
-        @if (sync.error()) { <p class="error" role="alert">{{ sync.error() }}</p> }
-        @if (syncError()) { <p class="error" role="alert">{{ syncError() }}</p> }
-        @if (syncMessage()) { <p class="success" role="status">{{ syncMessage() }}</p> }
-        <ion-button type="submit" expand="block" [disabled]="syncSaving() || sync.isLoading() || yandexBusy() || (syncModel().enabled && yandex.config().enabled)">{{ syncSaving() ? 'Сохраняем…' : 'Сохранить настройки синхронизации' }}</ion-button>
-      </form>
-    </section>
+    <details class="category" name="settings-category">
+      <summary>Кормление</summary>
+      <section aria-labelledby="bottle-settings-title">
+        <h2 id="bottle-settings-title">Бутылочка</h2>
+        <label for="default-bottle-content">Содержимое по умолчанию</label>
+        <select #defaultBottleContent id="default-bottle-content" aria-describedby="bottle-settings-hint"
+          [disabled]="bottlePreferences.loading() || bottlePreferences.saving() || !!bottlePreferences.loadError()"
+          (change)="changeBottleContent(defaultBottleContent)">
+          @for (option of bottleContentOptions; track option.id) {
+            <option [value]="option.id" [selected]="option.id === bottlePreferences.selected()">{{ option.label }}</option>
+          }
+        </select>
+        <p id="bottle-settings-hint" class="hint">Выбор сохраняется на этом устройстве и подставляется в новую запись. Содержимое отдельной бутылочки можно изменить при записи.</p>
+        @if (bottlePreferences.loadError()) {
+          <p class="error" role="alert">Не удалось загрузить настройку бутылочки.</p>
+          <ion-button fill="outline" (click)="bottlePreferences.retry()">Повторить загрузку</ion-button>
+        }
+        @if (bottlePreferences.error()) { <p class="error" role="alert">{{ bottlePreferences.error() }}</p> }
+      </section>
+    </details>
+
+    <details class="category" name="settings-category">
+      <summary>Режим сна</summary>
+
+      <section aria-labelledby="routine-title">
+        <h2 id="routine-title">Индивидуальный режим сна</h2>
+        <p class="hint">Общий режим семьи, не медицинское расписание. Количество снов — ориентир, дополнительный сон не запрещён. Подготовка — выбор родителя, а не назначение.</p>
+        <p id="routine-zone-hint" class="hint">Выберите часовой пояс явно, например Europe/Moscow, Asia/Yekaterinburg или UTC. При поездке он не меняется автоматически. Смена пояса не изменяет даты записей и таймеры.</p>
+        @if (storage.sleepRoutine(); as routine) {
+          <p role="status">Сохранено: {{ routine.nightStartFrom }}–{{ routine.nightStartTo }} · {{ routine.timeZone }} · дневных снов: {{ routine.daytimeNaps }}.</p>
+        } @else {
+          <p role="status">Режим ещё не задан. Часовой пояс не выбран, помощник выключен.</p>
+        }
+        <form (submit)="$event.preventDefault(); saveRoutine()" novalidate>
+          <label for="routine-zone">Часовой пояс IANA</label>
+          <input id="routine-zone" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="routine-zone-hint" placeholder="Europe/Moscow" [formField]="routineForm.timeZone">
+          <label for="routine-night-from">Желаемое начало ночного сна · от</label>
+          <input id="routine-night-from" type="time" [formField]="routineForm.nightStartFrom" aria-describedby="routine-night-hint">
+          <label for="routine-night-to">Желаемое начало ночного сна · до</label>
+          <input id="routine-night-to" type="time" [formField]="routineForm.nightStartTo" aria-describedby="routine-night-hint">
+          <p id="routine-night-hint" class="hint">Диапазон начала сна, не длительность ночи. Может переходить через полночь: 23:00–01:00. Границы должны различаться.</p>
+          <label for="routine-naps">Количество дневных снов · 0–12</label>
+          <input id="routine-naps" type="number" step="1" [formField]="routineForm.daytimeNaps">
+          <label for="routine-day-preparation">Подготовка днём · минут, 0–180</label>
+          <input id="routine-day-preparation" type="number" step="1" [formField]="routineForm.dayPreparationMinutes">
+          <label for="routine-night-preparation">Подготовка к ночи · минут, 0–180</label>
+          <input id="routine-night-preparation" type="number" step="1" [formField]="routineForm.nightPreparationMinutes">
+          <label class="checkbox-row"><input id="routine-assistant" type="checkbox" [formField]="routineForm.assistantEnabled">Включить помощника сна для семьи</label>
+          <p class="hint">Помощник рассчитывает ориентир и позволяет отдельно отметить подготовку. Этот семейный флажок не запрашивает разрешений и не включает уведомления. Настройки доставки каждого телефона остаются отдельными.</p>
+          @if (routineError()) { <p class="error" role="alert">{{ routineError() }}</p> }
+          @if (routineMessage()) { <p class="success" role="status">{{ routineMessage() }}</p> }
+          <ion-button type="submit" expand="block" [disabled]="routineSaving() || storage.isLoading() || !!storage.error()">{{ routineSaving() ? 'Сохраняем…' : 'Сохранить режим' }}</ion-button>
+        </form>
+        <p class="hint">Полученные семейные изменения и импорт обновляют форму. Несохранённые правки не передаются.</p>
+      </section>
+    </details>
+
+    <details class="category" name="settings-category">
+      <summary>Уведомления</summary>
+
+      <section aria-labelledby="preparation-reminders-title">
+        <h2 id="preparation-reminders-title">Напоминание о подготовке ко сну</h2>
+        <p class="hint">Одно напоминание на цикл на этом устройстве. Без имени ребёнка; нажатие открывает актуальную карточку без запуска сна. Выбор этого телефона не передаётся семье и не включается из резервной копии.</p>
+        <p role="status">{{ preparationReminders.description() }}</p>
+        @if (preparationReminders.supported) {
+          <ion-button expand="block" [disabled]="preparationReminders.busy()" (click)="preparationReminders.setEnabled(!preparationReminders.status()?.enabled)">{{ preparationReminders.status()?.enabled ? 'Выключить на этом Android' : 'Включить на этом Android' }}</ion-button>
+          <ion-button expand="block" fill="outline" [disabled]="preparationReminders.busy()" (click)="preparationReminders.settings(false)">Разрешение и канал подготовки</ion-button>
+          <p class="hint">Доступ к точным сигналам: {{ preparationReminders.status()?.exact ? 'разрешён' : 'нет' }}. Без него ОС может задержать сигнал вплоть до часа и дольше при энергосбережении; после срока актуальности он не показывается.</p>
+          <ion-button expand="block" fill="outline" [disabled]="preparationReminders.busy()" (click)="preparationReminders.settings(true)">Настроить точные сигналы</ion-button>
+          <p class="hint">Нет гарантии доставки при выключенном телефоне, запрете уведомлений, «Не беспокоить», принудительной остановке или закрытом Private Space. После возврата восстанавливаются только будущие актуальные сигналы, не пропущенные.</p>
+        }
+      </section>
+      <app-web-reminder-settings />
+
+      @if (timerNotifications.supported) {
+        <section aria-labelledby="timer-notifications-title">
+          <h2 id="timer-notifications-title">Таймеры в шторке Android</h2>
+          <p class="hint">Сон или бодрствование и активное грудное кормление отображаются без звука и вибрации. Счётчик обновляет Android, даже когда приложение свёрнуто. Нажатие на уведомление открывает дневник.</p>
+          <p role="status">{{ timerNotifications.status() === null ? 'Проверяем доступ к уведомлениям…' : timerNotifications.status()?.enabled ? 'Уведомления таймеров разрешены.' : 'Уведомления выключены. Разрешите их в настройках Android.' }}</p>
+          <ion-button expand="block" fill="outline" [disabled]="timerNotifications.requesting()" (click)="timerNotifications.requestAccess()">{{ timerNotifications.requesting() ? 'Открываем…' : timerNotifications.status()?.permission === 'prompt' ? 'Разрешить уведомления' : 'Настройки уведомлений' }}</ion-button>
+          @if (timerNotifications.error()) { <p class="error" role="status">{{ timerNotifications.error() }}</p> }
+        </section>
+      }
+    </details>
+
+    <details class="category" name="settings-category">
+      <summary>Оформление</summary>
+      <section aria-labelledby="theme-title">
+        <h2 id="theme-title">Тема оформления</h2>
+        <p class="hint">Спокойные цвета для ночного использования. Выбор сохраняется только на этом устройстве, не передаётся семье и не входит в резервную копию.</p>
+        <div class="theme-options" role="group" aria-label="Тема оформления" [attr.aria-busy]="theme.loading() || theme.saving()">
+          @for (option of theme.options; track option.id) {
+            <button type="button" class="theme-option" [attr.aria-pressed]="theme.selected() === option.id" [disabled]="theme.loading() || theme.saving() || !!theme.loadError()" (click)="theme.select(option.id)">
+              <strong>{{ option.label }}</strong><span>{{ option.description }}</span>
+            </button>
+          }
+        </div>
+        @if (theme.loading()) { <p role="status">Загружаем тему…</p> }
+        @if (theme.saving()) { <p role="status">Сохраняем тему…</p> }
+        @if (theme.loadError()) {
+          <p class="error" role="alert">Не удалось загрузить тему устройства.</p>
+          <ion-button fill="outline" (click)="theme.retry()">Повторить загрузку темы</ion-button>
+        }
+        @if (theme.error()) { <p class="error" role="alert">{{ theme.error() }}</p> }
+      </section>
+    </details>
+
+    <details class="category" name="settings-category">
+      <summary>Резервная копия</summary>
+      <section aria-label="Резервная копия">
+        <p class="hint">Экспортируйте все записи и настройки малыша в JSON. При восстановлении текущая база данных будет полностью заменена.</p>
+        <ion-button expand="block" fill="outline" [disabled]="exportBusy()" (click)="exportBackup()">{{ exportBusy() ? 'Подготавливаем…' : 'Скачать резервную копию' }}</ion-button>
+        <input #backupFile id="backup-file" type="file" hidden accept=".json,application/json" [disabled]="importing()" (change)="chooseBackup($event)">
+        <ion-button expand="block" fill="outline" [disabled]="importing()" (click)="backupFile.click()">Импортировать из JSON</ion-button>
+        @if (backupError()) { <p class="error" role="alert">{{ backupError() }}</p> }
+        @if (backupMessage()) { <p class="success" role="status">{{ backupMessage() }}</p> }
+        @if (confirmImport()) {
+          <div class="confirmation" role="region" aria-labelledby="confirm-title" aria-describedby="confirm-description">
+            <h3 id="confirm-title">Заменить все данные?</h3>
+            <p id="confirm-description">Профиль, события, активные таймеры, режим, подтверждения пробуждений и полноты истории будут заменены содержимым резервной копии; помощник после импорта выключен. При включённой синхронизации замена затронет и семью. Это действие нельзя отменить.</p>
+            <ion-button expand="block" color="danger" [disabled]="importing()" (click)="replaceFromBackup()">{{ importing() ? 'Восстанавливаем…' : 'Подтвердить замену' }}</ion-button>
+            <ion-button expand="block" fill="outline" [disabled]="importing()" (click)="cancelImport()">Отмена</ion-button>
+          </div>
+        }
+      </section>
+    </details>
+
+    <details class="category" name="settings-category">
+      <summary>Семейная синхронизация</summary>
+      <section aria-labelledby="sync-title">
+        <h2 id="sync-title">Supabase · автоматический обмен</h2>
+        <p class="hint">Синхронизация необязательна: дневник работает без интернета. Выполните миграцию базы Supabase и включите анонимный вход. Укажите адрес проекта, публичный анонимный ключ и одинаковый случайный UUID v4 семьи на обоих устройствах. Не используйте ключ с правами администратора. Идентификатор семьи — секрет приглашения: передавайте его только доверенному человеку.</p>
+        <form (submit)="$event.preventDefault(); saveSync()" novalidate>
+          <label class="checkbox-row"><input type="checkbox" [formField]="syncForm.enabled">Включить автоматическую синхронизацию Supabase</label>
+          <label for="sync-url">Адрес проекта Supabase</label><input id="sync-url" type="url" autocomplete="url" [formField]="syncForm.url" placeholder="https://…supabase.co">
+          <label for="sync-key">Публичный анонимный ключ Supabase</label><input id="sync-key" type="password" autocomplete="new-password" [formField]="syncForm.anonKey">
+          <label for="family-id">Общий идентификатор семьи</label>
+          <p id="family-hint" class="hint">Случайный UUID v4 — секрет приглашения, одинаковый на обоих устройствах.</p>
+          <input id="family-id" [formField]="syncForm.familyId" autocomplete="off" aria-describedby="family-hint defaults-hint" placeholder="UUID v4">
+          <ion-button type="button" fill="outline" [disabled]="syncSaving()" (click)="createFamilyId()">Создать идентификатор семьи</ion-button>
+          <p id="defaults-hint" class="hint">Пустые поля используют значения по умолчанию приложения.</p>
+          @if (sync.status()) { <p class="hint" role="status">{{ sync.status() }}</p> }
+          @if (sync.error()) { <p class="error" role="alert">{{ sync.error() }}</p> }
+          @if (syncError()) { <p class="error" role="alert">{{ syncError() }}</p> }
+          @if (syncMessage()) { <p class="success" role="status">{{ syncMessage() }}</p> }
+          <ion-button type="submit" expand="block" [disabled]="syncSaving() || sync.isLoading()">{{ syncSaving() ? 'Сохраняем…' : 'Сохранить настройки синхронизации' }}</ion-button>
+        </form>
+      </section>
+    </details>
+
+    @if (pwa.web) {
+      <details class="category" name="settings-category">
+        <summary>Установка и работа офлайн</summary>
+        <section aria-labelledby="pwa-title">
+          <h2 id="pwa-title">Приложение на iPhone и офлайн</h2>
+          <p class="hint">В Safari: «Поделиться» → «На экран Домой» → «Добавить». Откройте установленное приложение с интернетом и дождитесь загрузки перед первым запуском без сети.</p>
+          <p class="hint">Дневник хранится в этом браузере, а не на сайте. iOS может удалить хранилище; регулярно скачивайте JSON-копию в категории «Резервная копия». Safari и установленное приложение могут иметь разные данные.</p>
+          <p role="status">{{ pwa.persistence() === 'granted' ? 'Браузер разрешил постоянное хранение. Это не заменяет резервную копию.' : 'Постоянное хранение не гарантировано.' }}</p>
+          <ion-button expand="block" fill="outline" (click)="pwa.requestPersistence()">Запросить сохранение хранилища</ion-button>
+          <ion-button expand="block" fill="outline" [disabled]="pwa.busy()" (click)="pwa.checkForUpdate()">Проверить обновление</ion-button>
+          @if (pwa.message()) { <p role="status">{{ pwa.message() }}</p> }
+          <p class="hint">Веб-версия не выполняет таймеры и синхронизацию дневника в фоне. Облачные напоминания из категории «Уведомления» требуют настройки сервера, приглашения и явного согласия. При возвращении время пересчитывается по сохранённой дате старта.</p>
+        </section>
+      </details>
+    }
   </main>
 </ion-content>

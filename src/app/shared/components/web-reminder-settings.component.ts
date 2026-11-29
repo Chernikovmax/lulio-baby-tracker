@@ -54,7 +54,7 @@ import { WebPreparationReminderService } from '../../core/services/web-preparati
       </section>
     }
   `,
-  styles: `section { margin-block:16px; } p { color:var(--ion-color-medium); font-size:.9rem; } label { display:block; margin-block:12px 6px; } input { box-sizing:border-box; inline-size:100%; min-block-size:52px; background:var(--ion-background-color); color:var(--ion-text-color); border:1px solid var(--ion-color-medium); border-radius:8px; padding:12px; } ion-button { min-height:52px; white-space:normal; }`,
+  styles: `section { margin-block:16px; } p { color:var(--ion-color-medium); font-size:.9rem; } label { display:block; margin-block:12px 8px; } input { box-sizing:border-box; inline-size:100%; min-block-size:52px; background:var(--ion-background-color); color:var(--ion-text-color); border:1px solid var(--ion-color-medium); border-radius:8px; padding:12px; } ion-button { min-height:52px; white-space:normal; }`,
 })
 export class WebReminderSettingsComponent {
   readonly reminders = inject(WebPreparationReminderService);

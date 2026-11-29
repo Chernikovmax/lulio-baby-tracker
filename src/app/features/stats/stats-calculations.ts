@@ -85,6 +85,7 @@ export function calculateStats(events: readonly AnyTrackerEvent[], today: number
   return { days,
     averageDayWakeSec: dayWakeCount ? dayWakeSec / dayWakeCount : null,
     averageNightWakeSec: nightWakeCount ? nightWakeSec / nightWakeCount : null,
+    averageNightAwakenings: days.some(day => day.nightSleepSec > 0) ? nightWakeCount / period : null,
     averageDaySec: sleepRecorded ? days.reduce((sum, day) => sum + day.daySleepSec, 0) / period : null,
     averageNightSec: sleepRecorded ? days.reduce((sum, day) => sum + day.nightSleepSec, 0) / period : null,
     averageFeedings: days.reduce((sum, day) => sum + day.feedings.length, 0) / period,

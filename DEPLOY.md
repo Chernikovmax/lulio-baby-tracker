@@ -515,7 +515,7 @@ Record the actual non-secret bucket name, region, HTTPS URL, deployed commit/bui
 
 ### Hosting is not diary synchronization
 
-Object Storage serves public application files; it does not synchronize private diary data. Follow [README.md](README.md) for the independent sync setup. In the browser, Yandex Disk requests depend on Yandex CORS, and the token is held **only in tab memory**: after reload, a new login is required. Successful PWA hosting/offline tests do not establish working Disk sync. Verify the real browser authorization/exchange separately with the user's authorized accounts, or explicitly report that sync as unverified. Never put diary exports or tokens into the public hosting bucket.
+Object Storage serves public application files; it does not synchronize private diary data. For independent family synchronization via Supabase, follow [README.md](README.md). Never put diary exports or tokens into the public hosting bucket.
 
 ## Рабочий Supabase: миграции помощника сна — 26 октября 2026 года
 

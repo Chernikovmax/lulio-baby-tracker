@@ -2,9 +2,13 @@
 h1 { font-size: 1.65rem; }
 h2 { font-size: 1.2rem; margin: 0 0 14px; }
 h3 { font-size: 1.05rem; }
-section { border: 1px solid var(--ion-color-step-200, #333); background: var(--ion-card-background, #101010); border-radius: 18px; padding: 18px; margin: 18px 0; }
+.category { border: 1px solid var(--ion-color-step-200, #333); background: var(--ion-card-background, #101010); border-radius: 18px; margin: 12px 0; }
+summary { box-sizing: border-box; min-height: 52px; padding: 16px 18px; font-weight: 600; cursor: pointer; border-radius: inherit; }
+section { padding: 18px; }
+app-web-reminder-settings { display: block; margin-inline: 18px; }
 form { display: grid; gap: 10px; }
 label { font-weight: 600; }
+section > label { display: block; margin-block-end: 8px; }
 input:not([type=checkbox]), select { font: inherit; min-height: 52px; width: 100%; box-sizing: border-box; padding: 12px; color: var(--ion-text-color); background: var(--ion-background-color, #000); border: 1px solid var(--ion-color-step-400, #555); border-radius: 12px; }
 input:focus-visible, select:focus-visible { outline: 2px solid var(--ion-color-primary); outline-offset: 3px; }
 .checkbox-row { display: flex; align-items: center; gap: 12px; min-height: 52px; }

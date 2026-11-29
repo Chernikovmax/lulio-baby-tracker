@@ -72,23 +72,28 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   const themeKey = 'CapacitorStorage.baby-tracker-theme';
   const diaryKey = 'CapacitorStorage.baby-tracker.v1';
-  const settings = () => page.goto(`${origin}/tabs/settings`);
+  const openTheme = () => page.locator('summary').filter({ hasText: /^Оформление$/ }).click();
+  const settings = async () => {
+    await page.goto(`${origin}/tabs/settings`);
+    await openTheme();
+  };
   const selected = theme => page.waitForFunction(value => document.documentElement.dataset.theme === value, theme);
   const storedTheme = () => page.evaluate(key => localStorage.getItem(key), themeKey);
   const diary = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)), diaryKey);
   const primary = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ion-color-primary').trim());
   await settings();
-  await selected('default');
-  await page.getByRole('button', { name: /Terracotta/ }).waitFor({ state: 'visible' });
-  const defaultColor = await primary();
-  await page.getByRole('button', { name: /Terracotta/ }).click();
   await selected('terracotta');
-  assert.equal(await storedTheme(), 'terracotta');
+  await page.getByRole('button', { name: /Terracotta/, pressed: true }).waitFor();
+  assert.equal(await storedTheme(), null);
   const terracottaColor = await primary();
+  await page.getByRole('button', { name: /Стандартная/ }).click();
+  await selected('default');
+  assert.equal(await storedTheme(), 'default');
+  const defaultColor = await primary();
   assert.notEqual(terracottaColor, defaultColor);
   await page.reload();
-  await selected('terracotta');
-  assert.equal(await page.getByRole('button', { name: /Terracotta/ }).getAttribute('aria-pressed'), 'true');
+  await openTheme();
+  await page.getByRole('button', { name: /Стандартная/, pressed: true }).waitFor();
   await page.getByRole('button', { name: /Muted Sage/ }).click();
   await selected('muted-sage');
   assert.equal(await storedTheme(), 'muted-sage');
@@ -96,9 +101,10 @@ try {
   assert.notEqual(sageColor, defaultColor);
   assert.notEqual(sageColor, terracottaColor);
   await page.reload();
+  await openTheme();
   await selected('muted-sage');
   assert.equal(await page.getByRole('button', { name: /Muted Sage/ }).getAttribute('aria-pressed'), 'true');
-  console.log('PASS Terracotta and Muted Sage: applied colors, selected controls and reload persistence');
+  console.log('PASS Terracotta by default; Standard and Muted Sage persist across reload');
 
   // Fault injection is confined to this disposable page and this synthetic key.
   await page.evaluate(key => {
@@ -155,12 +161,12 @@ try {
 
   await page.evaluate(key => localStorage.setItem(key, 'unsupported-smoke-theme'), themeKey);
   await settings();
-  await selected('default');
-  assert.equal(await primary(), defaultColor);
-  assert.equal(await page.getByRole('button', { name: /Стандартная/ }).getAttribute('aria-pressed'), 'true');
+  await selected('terracotta');
+  assert.equal(await primary(), terracottaColor);
+  await page.getByRole('button', { name: /Terracotta/, pressed: true }).waitFor();
   assert.deepEqual(errors, [], 'Unexpected page exceptions');
   assert.deepEqual(external, [], 'Unexpected external requests (all were blocked)');
-  console.log(`PASS unsupported stored theme: default fallback; Chromium ${browser.version()}; no page exceptions or external requests`);
+  console.log(`PASS unsupported stored theme: Terracotta fallback; Chromium ${browser.version()}; no page exceptions or external requests`);
   console.log('Browser smoke passed against local production www/; native APK/device and service-worker lifecycle are not covered.');
 } catch (error) {
   // Only this synthetic context is inspected; never attach a user's browser.

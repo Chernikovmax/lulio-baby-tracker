@@ -49,7 +49,7 @@ import { sleepBoundary } from '../../core/models/sleep-history.models';
     </details>
   `,
   styles: `:host { display: block; margin-block: 1rem; } summary { padding: 16px 0; cursor: pointer; }
-    label { display: block; } input { display: block; color: inherit; background: var(--ion-card-background); border: 1px solid var(--ion-color-medium); padding: 12px; min-height: 48px; width: 100%; box-sizing: border-box; color-scheme: dark; }
+    label { display: block; margin-block-end: 8px; } input { display: block; color: inherit; background: var(--ion-card-background); border: 1px solid var(--ion-color-medium); padding: 12px; min-height: 48px; width: 100%; box-sizing: border-box; color-scheme: dark; }
     ion-button { min-height: 52px; } ul { padding-inline-start: 20px; } li { margin-block: 16px; }`,
 })
 export class SleepHistoryEditorComponent {

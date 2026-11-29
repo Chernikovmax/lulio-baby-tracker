@@ -24,6 +24,7 @@ describe('Статистика периода', () => {
     expect(stats.days.at(-1)?.blocks.find(block => block.night)?.start).toBe(0);
     expect(stats.averageDayWakeSec).toBe(3 * 3600);
     expect(stats.averageNightWakeSec).toBeNull();
+    expect(stats.averageNightAwakenings).toBe(0);
   });
 
   it('учитывает предшествующий периоду сон и исключает вложенные интервалы из окон бодрствования', () => {
@@ -48,6 +49,7 @@ describe('Статистика периода', () => {
     const stats = calculateStats(events, today, 7, now);
     expect(stats.averageDayWakeSec).toBe(3 * 3600);
     expect(stats.averageNightWakeSec).toBe(20 * 60);
+    expect(stats.averageNightAwakenings).toBe(2 / 7);
     const nightOnly = calculateStats([night, events[2]], today, 7, now);
     expect(nightOnly.averageDayWakeSec).toBeNull();
     expect(nightOnly.averageNightWakeSec).toBe(20 * 60);
@@ -65,6 +67,7 @@ describe('Статистика периода', () => {
     expect(short.averageDayWakeSec).toBeNull();
     expect(short.averageNightWakeSec).toBeNull();
     expect(short.averageNightSec).toBeNull();
+    expect(short.averageNightAwakenings).toBeNull();
     expect(calculateStats(events, today, 14, now).averageFeedings).toBe(1 / 14);
   });
 });

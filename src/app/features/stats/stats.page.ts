@@ -7,6 +7,8 @@ import { GrowthModalComponent } from '../../shared/components/modals/growth-moda
 import { DurationFormatPipe } from '../../shared/pipes/duration-format.pipe';
 import { calculateStats } from './stats-calculations';
 
+const averageFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
+
 @Component({
   selector: 'app-stats-page',
   imports: [IonButton, IonContent, IonHeader, IonSegment, IonSegmentButton, IonTitle, IonToolbar, DurationFormatPipe, GrowthModalComponent],
@@ -25,7 +27,11 @@ export class StatsPage {
   // Rounded up so a sleep finished seconds ago is already counted.
   private readonly minute = computed(() => Math.ceil(this.clock.now() / 60_000) * 60_000);
   readonly stats = computed(() => calculateStats(this.storage.events(), this.today(), this.period(), this.minute()));
-  readonly feedingAverage = computed(() => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(this.stats().averageFeedings));
+  readonly feedingAverage = computed(() => averageFormat.format(this.stats().averageFeedings));
+  readonly nightAwakeningAverage = computed(() => {
+    const average = this.stats().averageNightAwakenings;
+    return average === null ? '—' : averageFormat.format(average);
+  });
   readonly growthHistory = computed(() => {
     const history = this.storage.events().filter((event): event is GrowthEvent => event.type === 'growth')
       .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime) || Date.parse(a.updatedAt) - Date.parse(b.updatedAt) || a.id.localeCompare(b.id));

@@ -1,6 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { IonApp, IonRouterOutlet } from '@ionic/angular';
-import { YandexSyncService } from './core/services/yandex-sync.service';
+import { SyncService } from './core/services/sync.service';
 import { TimerNotificationService } from './core/services/timer-notification.service';
 import { PwaService } from './core/services/pwa.service';
 import { ThemeService } from './core/services/theme.service';
@@ -14,7 +14,7 @@ import { WebPreparationReminderService } from './core/services/web-preparation-r
 })
 export class AppComponent {
   readonly pwa = inject(PwaService);
-  private readonly yandex = inject(YandexSyncService);
+  private readonly sync = inject(SyncService);
   private readonly timerNotifications = inject(TimerNotificationService);
   private readonly preparationReminders = inject(PreparationReminderService);
   private readonly webPreparationReminders = inject(WebPreparationReminderService);

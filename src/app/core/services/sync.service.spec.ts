@@ -34,7 +34,6 @@ describe('Экономный обмен Supabase', () => {
     TestBed.configureTestingModule({});
     await Preferences.remove({ key: 'baby-tracker.v1' });
     await Preferences.remove({ key: 'baby-tracker.sync.v1' });
-    await Preferences.remove({ key: 'baby-tracker.yandex.v1' });
     visible = true; failExchange = false; failJoin = false; response = { version: 1, entries: {} }; calls = [];
     created = 0; disposed = 0;
     exchangeGate = null;

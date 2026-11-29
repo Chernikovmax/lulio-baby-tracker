@@ -4,6 +4,7 @@ import { Preferences } from '@capacitor/preferences';
 
 type Theme = 'default' | 'terracotta' | 'muted-sage';
 const THEME_KEY = 'baby-tracker-theme';
+const DEFAULT_THEME: Theme = 'terracotta';
 
 @Service()
 export class ThemeService {
@@ -11,16 +12,16 @@ export class ThemeService {
   private readonly stored = resource({
     loader: async (): Promise<Theme> => {
       const { value } = await Preferences.get({ key: THEME_KEY });
-      return value === 'terracotta' || value === 'muted-sage' ? value : 'default';
+      return value === 'default' || value === 'muted-sage' ? value : DEFAULT_THEME;
     },
   });
-  readonly selected = computed(() => this.stored.hasValue() ? this.stored.value() : 'default');
+  readonly selected = computed(() => this.stored.hasValue() ? this.stored.value() : DEFAULT_THEME);
   readonly loading = this.stored.isLoading;
   readonly loadError = this.stored.error;
   readonly saving = signal(false);
   readonly error = signal('');
   readonly options = [
-    { id: 'default', label: 'Стандартная', description: 'Текущая тёмная тема' },
+    { id: 'default', label: 'Стандартная', description: 'Классическая тёмная тема' },
     { id: 'terracotta', label: 'Terracotta', description: 'Тёплый персик' },
     { id: 'muted-sage', label: 'Muted Sage', description: 'Тихий шалфей' },
   ] as const;
