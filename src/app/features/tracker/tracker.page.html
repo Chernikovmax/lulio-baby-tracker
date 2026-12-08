@@ -62,7 +62,7 @@
 
       <section class="feed-section">
         <div class="section-heading"><h2>Последние 20 событий</h2><span>{{ visibleEvents().length }}</span></div>
-        <ion-segment [value]="filter()" (ionChange)="onFilter($event.detail.value)">
+        <ion-segment [value]="filter()" [swipeGesture]="false" (ionChange)="onFilter($event.detail.value)">
           <ion-segment-button value="all"><ion-label>Все</ion-label></ion-segment-button>
           <ion-segment-button value="sleep"><ion-label>Сон</ion-label></ion-segment-button>
           <ion-segment-button value="food"><ion-label>Еда</ion-label></ion-segment-button>
@@ -84,7 +84,7 @@
                       @if (eventDuration(row.event); as duration) { <small>{{ duration | durationFormat:'human' }}</small> }
                       @if (row.event.note) { <small>{{ row.event.note }}</small> }
                     </div>
-                    <ion-button slot="end" fill="clear" [disabled]="deletingIds().has(row.event.id)" [attr.aria-label]="'Редактировать время: ' + eventTitle(row.event)" (click)="editingEvent.set(row.event)">
+                    <ion-button slot="end" fill="clear" [disabled]="deletingIds().has(row.event.id)" [attr.aria-label]="'Редактировать событие: ' + eventTitle(row.event)" (click)="editingEvent.set(row.event)">
                       <ion-icon slot="icon-only" name="create-outline" aria-hidden="true"></ion-icon>
                     </ion-button>
                     <ion-button slot="end" fill="clear" color="medium" [disabled]="deletingIds().has(row.event.id)" [attr.aria-label]="'Удалить: ' + eventTitle(row.event)" (click)="requestDelete(row.event, sliding)">

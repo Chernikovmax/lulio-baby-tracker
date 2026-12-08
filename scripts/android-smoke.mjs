@@ -153,9 +153,9 @@ try {
   assert.equal(finished.events[0].startTime, running.startedAt);
   assert.equal(finished.events[0].endTime, paused.pausedAt);
   await modal.getByRole('button', { name: 'Закрыть', exact: true }).click();
-  await page.getByRole('button', { name: /Редактировать время:.*сон/ }).waitFor();
+  await page.getByRole('button', { name: /Редактировать событие:.*сон/ }).waitFor();
   await page.reload();
-  await page.getByRole('button', { name: /Редактировать время:.*сон/ }).waitFor();
+  await page.getByRole('button', { name: /Редактировать событие:.*сон/ }).waitFor();
   assert.deepEqual(await diary(), finished);
   console.log('PASS sleep timer: UI start/pause, frozen elapsed, paused reload, atomic finish and diary reload');
 

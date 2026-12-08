@@ -1,6 +1,7 @@
 import { Service, computed, inject } from '@angular/core';
 import { ActiveBreastTimer, BreastSide, BreastfeedingEvent, SleepEvent, isBreastSide } from '../models/tracker.models';
 import { ClockService } from './clock.service';
+import { NightPeriodService } from './night-period.service';
 import { StorageService } from './storage.service';
 import { sleepCycleId } from '../models/sleep-assistant.models';
 
@@ -8,6 +9,7 @@ import { sleepCycleId } from '../models/sleep-assistant.models';
 export class ActiveTimerService {
   private readonly storage = inject(StorageService);
   private readonly clock = inject(ClockService);
+  private readonly nightPeriod = inject(NightPeriodService);
   readonly sleepTimer = computed(() => this.storage.activeTimers().sleepTimer);
   readonly breastTimer = computed(() => this.storage.activeTimers().breastTimer);
   readonly sleepDurationSec = computed(() => {
@@ -20,10 +22,13 @@ export class ActiveTimerService {
   readonly rightDurationSec = computed(() => this.sideDuration('right'));
   readonly breastDurationSec = computed(() => this.leftDurationSec() + this.rightDurationSec());
 
-  async startSleep(isNightSleep = false, minutesAgo = 0): Promise<void> {
+  async startSleep(isNightSleep: boolean | null = null, minutesAgo = 0): Promise<void> {
+    const startedAt = this.startedAt(minutesAgo);
+    if (isNightSleep === null) await this.nightPeriod.ready();
     await this.storage.update(data => {
       if (data.activeTimers.sleepTimer) throw new Error('Таймер сна уже запущен.');
-      return { ...data, activeTimers: { ...data.activeTimers, sleepTimer: { id: crypto.randomUUID(), startedAt: this.startedAt(minutesAgo), isNightSleep } } };
+      const sleepTimer = { id: crypto.randomUUID(), startedAt, isNightSleep: isNightSleep ?? this.nightPeriod.isNightAt(Date.parse(startedAt)) };
+      return { ...data, activeTimers: { ...data.activeTimers, sleepTimer } };
     });
     this.clock.refresh();
   }

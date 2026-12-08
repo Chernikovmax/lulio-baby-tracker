@@ -13,6 +13,7 @@ import { isSleepRoutine, type SleepRoutine } from '../models/sleep-routine.model
 import { isConfirmedWake, isHistoryAssertion, assertionMatches, type ConfirmedWake, type HistoryAssertion } from '../models/sleep-history.models';
 import { sleepCycleId, type SleepPreparation, type SleepCycleSuppression } from '../models/sleep-assistant.models';
 import { calculateSleepForecast, type SleepForecast } from './sleep-forecast';
+import { NightPeriodService } from './night-period.service';
 import { cycleAnchorRevision, reconcileSleepPreparations } from './sleep-preparation';
 import { androidPreparationSupported, preparationNative } from './preparation-reminder.native';
 import { fenceWebReminderDiary } from './web-reminder-ledger';
@@ -33,6 +34,7 @@ const EMPTY_DATA: TrackerData = {
 export class StorageService {
   // Один снимок: завершение таймера и добавление события сохраняются атомарно.
   private readonly device = crypto.randomUUID();
+  private readonly nightPeriod = inject(NightPeriodService);
   private readonly web = Capacitor.getPlatform() === 'web';
   private readonly background = inject(ANDROID_FAMILY_JOB, { optional: true });
   private readonly shared = this.web || !!this.background ||
@@ -380,7 +382,9 @@ export class StorageService {
     });
   }
 
-  completeSleepPreparation(id: string, preparationId: string, isNightSleep: boolean): Promise<void> {
+  async completeSleepPreparation(id: string, preparationId: string): Promise<void> {
+    const startedAt = new Date();
+    await this.nightPeriod.ready();
     return this.update(data => {
       const prep = data.sleepPreparations?.find(item => item.id === id);
       if (!prep || prep.preparationId !== preparationId || prep.state === 'cancelled') throw new Error('Подготовка изменилась. Проверьте семейные записи.');
@@ -388,10 +392,11 @@ export class StorageService {
       if (prep.scope !== (this.syncDocument()?.scope ?? 'local') || cycleAnchorRevision(data, prep.anchorId) !== prep.anchorRevision ||
         !data.sleepRoutine?.assistantEnabled) throw new Error('Подготовка больше не актуальна.');
       if (data.activeTimers.sleepTimer || data.events.some(event => event.id === id)) throw new Error('Сон уже записан или запущен.');
-      const now = new Date().toISOString();
+      const completedAt = startedAt.toISOString();
+      const sleepTimer = { id, startedAt: completedAt, isNightSleep: this.nightPeriod.isNightAt(startedAt.getTime()) };
       return { ...data, sleepPreparations: data.sleepPreparations!.map(item => item.id === id
-        ? { ...item, state: 'completed' as const, sleepEventId: id, completedAt: now } : item),
-        activeTimers: { ...data.activeTimers, sleepTimer: { id, startedAt: now, isNightSleep } } };
+        ? { ...item, state: 'completed' as const, sleepEventId: id, completedAt } : item),
+        activeTimers: { ...data.activeTimers, sleepTimer } };
     });
   }
 

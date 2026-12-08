@@ -1,4 +1,4 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, effect, inject, linkedSignal, signal } from '@angular/core';
 import { disabled, form, FormField, max, min, required, validate } from '@angular/forms/signals';
 import { IonButton, IonContent, IonHeader, IonTitle, IonToolbar } from '@ionic/angular';
 import { Capacitor } from '@capacitor/core';
@@ -8,6 +8,7 @@ import type { BabyProfile } from '../../core/models/tracker.models';
 import { isIsoDate, isTrackerBackup } from '../../core/models/tracker.models';
 import { BOTTLE_CONTENT_OPTIONS, BottlePreferencesService } from '../../core/services/bottle-preferences.service';
 import { StorageService } from '../../core/services/storage.service';
+import { NightPeriodService } from '../../core/services/night-period.service';
 import { SyncService } from '../../core/services/sync.service';
 import { TimerNotificationService } from '../../core/services/timer-notification.service';
 import { PwaService } from '../../core/services/pwa.service';
@@ -36,6 +37,12 @@ export class SettingsPage {
   readonly theme = inject(ThemeService);
   readonly bottlePreferences = inject(BottlePreferencesService);
   readonly bottleContentOptions = BOTTLE_CONTENT_OPTIONS;
+  readonly nightPeriod = inject(NightPeriodService);
+  readonly nightPeriodModel = linkedSignal(() => ({ ...this.nightPeriod.period() }));
+  readonly nightPeriodSaved = signal(false);
+  readonly nightPeriodForm = form(this.nightPeriodModel, path => {
+    disabled(path, { when: () => this.nightPeriod.loading() || this.nightPeriod.saving() || !!this.nightPeriod.loadError() });
+  });
   readonly routineModel = signal({
     timeZone: '', nightStartFrom: '20:00', nightStartTo: '21:00', daytimeNaps: 3,
     dayPreparationMinutes: 10, nightPreparationMinutes: 20, assistantEnabled: false,
@@ -119,6 +126,11 @@ export class SettingsPage {
     const option = this.bottleContentOptions.find(option => option.id === select.value);
     if (option) await this.bottlePreferences.select(option.id);
     select.value = this.bottlePreferences.selected();
+  }
+
+  async saveNightPeriod(): Promise<void> {
+    this.nightPeriodSaved.set(false);
+    this.nightPeriodSaved.set(await this.nightPeriod.save(this.nightPeriodModel()));
   }
 
   async saveRoutine(): Promise<void> {

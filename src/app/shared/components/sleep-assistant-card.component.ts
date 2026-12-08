@@ -127,7 +127,7 @@ export class SleepAssistantCardComponent {
     const prep = this.preparation();
     if (!prep || this.busy()) return;
     this.busy.set(true); this.error.set('');
-    try { await this.storage.completeSleepPreparation(prep.id, prep.preparationId, this.forecasts.forecast().kind === 'night'); this.clock.refresh(); }
+    try { await this.storage.completeSleepPreparation(prep.id, prep.preparationId); this.clock.refresh(); }
     catch (error) { this.error.set(error instanceof Error ? error.message : 'Не удалось сохранить сон.'); }
     finally { this.busy.set(false); }
   }

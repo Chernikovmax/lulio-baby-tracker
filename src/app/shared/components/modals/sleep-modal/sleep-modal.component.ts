@@ -1,11 +1,12 @@
-import { Component, inject, input, output, signal } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { form, FormField, required } from '@angular/forms/signals';
 import { IonButton, IonContent, IonHeader, IonModal, IonSegment, IonSegmentButton, IonTitle, IonToolbar } from '@ionic/angular';
 import { DurationFormatPipe } from '../../../pipes/duration-format.pipe';
 import type { SleepEvent } from '../../../../core/models/tracker.models';
 import { ActiveTimerService } from '../../../../core/services/active-timer.service';
 import { StorageService } from '../../../../core/services/storage.service';
-import { WakeWindowService } from '../../../../core/services/wake-window.service';
+import { ClockService } from '../../../../core/services/clock.service';
+import { NightPeriodService } from '../../../../core/services/night-period.service';
 import { RussianSheetDirective } from '../russian-sheet.directive';
 import { localDateTime } from '../../../local-date-time';
 import { TimerStartOffsetComponent } from '../../timer-start-offset/timer-start-offset.component';
@@ -30,8 +31,8 @@ import { TimerStartOffsetComponent } from '../../timer-start-offset/timer-start-
                 <ion-button class="night-control-btn" expand="block" [disabled]="pending()" (click)="stop()">Завершить сон</ion-button>
               } @else {
                 <div class="toggle" role="group" aria-label="Тип сна">
-                  <ion-button expand="block" [fill]="!night() ? 'solid' : 'outline'" [disabled]="pending()" (click)="night.set(false)">День</ion-button>
-                  <ion-button expand="block" [fill]="night() ? 'solid' : 'outline'" [disabled]="pending()" (click)="night.set(true)">Ночь</ion-button>
+                  <ion-button expand="block" [attr.aria-pressed]="night() === false" [fill]="night() === false ? 'solid' : 'outline'" [disabled]="pending()" (click)="nightOverride.set(false)">День</ion-button>
+                  <ion-button expand="block" [attr.aria-pressed]="night() === true" [fill]="night() === true ? 'solid' : 'outline'" [disabled]="pending()" (click)="nightOverride.set(true)">Ночь</ion-button>
                 </div>
                 <app-timer-start-offset [(minutes)]="minutesAgo" [disabled]="pending()" />
                 <ion-button class="primary" expand="block" [disabled]="pending()" (click)="start()">Начать сон</ion-button>
@@ -42,8 +43,8 @@ import { TimerStartOffsetComponent } from '../../timer-start-offset/timer-start-
               <label>Начало сна<input type="datetime-local" [formField]="manualForm.startTime"></label>
               <label>Окончание сна<input type="datetime-local" [formField]="manualForm.endTime"></label>
               <div class="toggle" role="group" aria-label="Тип сна">
-                <ion-button expand="block" [fill]="!manualModel().isNightSleep ? 'solid' : 'outline'" (click)="patchManual({isNightSleep:false})">День</ion-button>
-                <ion-button expand="block" [fill]="manualModel().isNightSleep ? 'solid' : 'outline'" (click)="patchManual({isNightSleep:true})">Ночь</ion-button>
+                <ion-button expand="block" [attr.aria-pressed]="manualNight() === false" [fill]="manualNight() === false ? 'solid' : 'outline'" (click)="manualNightOverride.set(false)">День</ion-button>
+                <ion-button expand="block" [attr.aria-pressed]="manualNight() === true" [fill]="manualNight() === true ? 'solid' : 'outline'" (click)="manualNightOverride.set(true)">Ночь</ion-button>
               </div>
               <label>Заметка<textarea [formField]="manualForm.note" rows="2"></textarea></label>
               @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
@@ -61,30 +62,40 @@ export class SleepModalComponent {
   readonly closed = output<void>();
   readonly timer = inject(ActiveTimerService);
   private readonly storage = inject(StorageService);
-  private readonly wake = inject(WakeWindowService);
+  private readonly clock = inject(ClockService);
+  private readonly nightPeriod = inject(NightPeriodService);
   readonly tab = signal<'timer' | 'manual'>('timer');
-  readonly night = signal(false);
   readonly minutesAgo = signal(0);
+  readonly nightOverride = signal<boolean | null>(null);
+  readonly night = computed(() => this.nightOverride() ?? (this.nightPeriod.loading() ? null : this.nightPeriod.isNightAt(this.clock.now() - this.minutesAgo() * 60_000)));
+  readonly manualNightOverride = signal<boolean | null>(null);
   readonly pending = signal(false);
   readonly error = signal('');
-  readonly manualModel = signal({ startTime: localDateTime(), endTime: localDateTime(), isNightSleep: false, note: '' });
+  readonly manualModel = signal({ startTime: localDateTime(), endTime: localDateTime(), note: '' });
   readonly manualForm = form(this.manualModel, path => { required(path.startTime); required(path.endTime); });
+  readonly manualNight = computed(() => this.manualNightOverride() ?? (this.nightPeriod.loading() ? null : this.nightPeriod.isNightAt(Date.parse(this.manualModel().startTime))));
   prepare(): void {
     const now = localDateTime();
-    this.night.set(this.wake.isNight());
+    this.clock.refresh();
+    this.nightOverride.set(null);
+    this.manualNightOverride.set(null);
     this.minutesAgo.set(0);
     this.manualModel.update(value => ({ ...value, startTime: now, endTime: now }));
     this.error.set('');
   }
   setTab(value: string | number | undefined) {
     if (value === 'timer' || value === 'manual') {
-      if (value === 'timer' && this.tab() !== 'timer') this.night.set(this.wake.isNight());
+      if (value === 'timer' && this.tab() !== 'timer') this.nightOverride.set(null);
       this.tab.set(value);
       this.error.set('');
     }
   }
-  patchManual(patch: Partial<{ isNightSleep: boolean }>) { this.manualModel.update(model => ({ ...model, ...patch })); }
-  async start() { await this.run(async () => { await this.timer.startSleep(this.night(), this.minutesAgo()); this.minutesAgo.set(0); }); }
+  async start() {
+    await this.run(async () => {
+      await this.timer.startSleep(this.nightOverride(), this.minutesAgo());
+      this.minutesAgo.set(0);
+    });
+  }
   async stop() { await this.run(async () => { await this.timer.stopSleep(); }); }
   async togglePause() { await this.run(() => this.timer.sleepTimer()?.pausedAt ? this.timer.resumeSleep() : this.timer.pauseSleep()); }
   async saveManual() {
@@ -93,8 +104,17 @@ export class SleepModalComponent {
     if (!value.startTime || !value.endTime || !Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) { this.error.set('Укажите корректные даты начала и окончания.'); return; }
     if (end.getTime() <= start.getTime()) { this.error.set('Окончание должно быть позже начала.'); return; }
     if (end.getTime() > now) { this.error.set('Окончание не может быть в будущем.'); return; }
-    const event: SleepEvent = { id: crypto.randomUUID(), type: 'sleep', startTime: start.toISOString(), endTime: end.toISOString(), isNightSleep: value.isNightSleep, ...(value.note.trim() ? { note: value.note.trim() } : {}), updatedAt: new Date().toISOString() };
-    await this.run(async () => { await this.storage.saveEvent(event); this.manualForm().reset({ startTime: localDateTime(), endTime: localDateTime(), isNightSleep: false, note: '' }); this.closed.emit(); });
+    await this.run(async () => {
+      const override = this.manualNightOverride();
+      if (override === null) await this.nightPeriod.ready();
+      const note = value.note.trim();
+      const event: SleepEvent = { id: crypto.randomUUID(), type: 'sleep', startTime: start.toISOString(), endTime: end.toISOString(),
+        isNightSleep: override ?? this.nightPeriod.isNightAt(start.getTime()), ...(note ? { note } : {}), updatedAt: new Date().toISOString() };
+      await this.storage.saveEvent(event);
+      this.manualForm().reset({ startTime: localDateTime(), endTime: localDateTime(), note: '' });
+      this.manualNightOverride.set(null);
+      this.closed.emit();
+    });
   }
   private async run(operation: () => Promise<void>) { if (this.pending()) return; this.pending.set(true); this.error.set(''); try { await operation(); } catch (reason) { this.error.set(reason instanceof Error ? reason.message : 'Не удалось сохранить данные.'); } finally { this.pending.set(false); } }
 }

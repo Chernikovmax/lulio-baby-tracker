@@ -49,6 +49,23 @@
 
     <details class="category" name="settings-category">
       <summary>Режим сна</summary>
+      <section aria-labelledby="night-period-title">
+        <h2 id="night-period-title">Период ночи</h2>
+        <p id="night-period-hint" class="hint">По этому периоду приложение предлагает тип нового сна и скрывает дневные подсказки бодрствования. Начало входит в период, конец — нет. Настройка действует на этом устройстве по местному времени. По умолчанию: 20:00–08:00.</p>
+        <form (submit)="$event.preventDefault(); saveNightPeriod()" novalidate>
+          <label for="night-period-from">Начало ночи</label>
+          <input id="night-period-from" type="time" [formField]="nightPeriodForm.from" aria-describedby="night-period-hint">
+          <label for="night-period-to">Конец ночи</label>
+          <input id="night-period-to" type="time" [formField]="nightPeriodForm.to" aria-describedby="night-period-hint">
+          @if (nightPeriod.error()) { <p class="error" role="alert">{{ nightPeriod.error() }}</p> }
+          @if (nightPeriodSaved()) { <p class="success" role="status">Период ночи сохранён.</p> }
+          <ion-button type="submit" expand="block" [disabled]="nightPeriodForm().disabled()">{{ nightPeriod.saving() ? 'Сохраняем…' : 'Сохранить период ночи' }}</ion-button>
+        </form>
+        @if (nightPeriod.loadError()) {
+          <p class="error" role="alert">Не удалось загрузить период ночи. Используется период по умолчанию.</p>
+          <ion-button fill="outline" (click)="nightPeriod.retry()">Повторить загрузку</ion-button>
+        }
+      </section>
 
       <section aria-labelledby="routine-title">
         <h2 id="routine-title">Индивидуальный режим сна</h2>
@@ -66,7 +83,7 @@
           <input id="routine-night-from" type="time" [formField]="routineForm.nightStartFrom" aria-describedby="routine-night-hint">
           <label for="routine-night-to">Желаемое начало ночного сна · до</label>
           <input id="routine-night-to" type="time" [formField]="routineForm.nightStartTo" aria-describedby="routine-night-hint">
-          <p id="routine-night-hint" class="hint">Диапазон начала сна, не длительность ночи. Может переходить через полночь: 23:00–01:00. Границы должны различаться.</p>
+          <p id="routine-night-hint" class="hint">Диапазон начала сна для прогноза помощника, не период ночи. Может переходить через полночь: 23:00–01:00. Границы должны различаться.</p>
           <label for="routine-naps">Количество дневных снов · 0–12</label>
           <input id="routine-naps" type="number" step="1" [formField]="routineForm.daytimeNaps">
           <label for="routine-day-preparation">Подготовка днём · минут, 0–180</label>

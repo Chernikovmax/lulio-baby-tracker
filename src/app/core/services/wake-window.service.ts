@@ -2,6 +2,7 @@ import { Service, computed, inject, linkedSignal } from '@angular/core';
 import { WAKE_NORMS } from '../constants/wake-norms.const';
 import { BreastfeedingEvent, BreastSide, WakeStatusLevel } from '../models/tracker.models';
 import { ClockService } from './clock.service';
+import { NightPeriodService } from './night-period.service';
 import { StorageService } from './storage.service';
 import { calendarAgeMonths, routineDate } from './sleep-calendar';
 
@@ -11,6 +12,7 @@ const DAY_MS = 86_400_000;
 export class WakeWindowService {
   private readonly storage = inject(StorageService);
   private readonly clock = inject(ClockService);
+  private readonly nightPeriod = inject(NightPeriodService);
   readonly ageDays = computed(() => {
     const profile = this.storage.profile();
     if (!profile) return null;
@@ -28,10 +30,7 @@ export class WakeWindowService {
     return WAKE_NORMS[months < 6 ? months : months < 8 ? 6 : months < 12 ? 7 : 8];
   });
   readonly isSleeping = computed(() => this.storage.activeTimers().sleepTimer !== null);
-  readonly isNight = computed(() => {
-    const hour = new Date(this.clock.now()).getHours();
-    return hour >= 20 || hour < 8;
-  });
+  readonly isNight = computed(() => this.nightPeriod.isNightAt(this.clock.now()));
   readonly lastSleepEnd = computed(() => {
     const now = this.clock.now();
     let latest: string | null = null;

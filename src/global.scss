@@ -193,8 +193,7 @@ html.ion-palette-dark:is([data-theme='terracotta'], [data-theme='muted-sage']) {
     --border-width: 1.5px;
   }
   ion-modal .actions ion-button:not([color]):not([fill='clear']),
-  ion-button.sleep-pause:not([color]):not([fill='clear']),
-  ion-button.night-control-btn:not([color]):not([fill='clear']) {
+    ion-button.night-control-btn:not([color]):not([fill='clear']) {
     --background: var(--app-control-background);
     --background-activated: var(--app-control-activated);
     --background-hover: var(--app-control-activated);

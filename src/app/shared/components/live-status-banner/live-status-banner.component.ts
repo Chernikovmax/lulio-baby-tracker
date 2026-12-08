@@ -13,7 +13,10 @@ import { DurationFormatPipe } from '../../pipes/duration-format.pipe';
         <div class="heading">{{ timers.sleepTimer() ? (timers.sleepTimer()?.pausedAt ? 'Сон на паузе' : 'Малыш спит') : 'Бодрствование' }} <ion-badge>{{ timers.sleepTimer() ? (timers.sleepTimer()?.isNightSleep ? 'Ночной сон' : 'Дневной сон') : 'Сейчас' }}</ion-badge></div>
         <div class="timer" role="timer" [attr.aria-label]="timers.sleepTimer() ? 'Длительность сна' : 'Длительность бодрствования'">{{ (timers.sleepTimer() ? timers.sleepDurationSec() : wake.wakeDurationSec()) | durationFormat:'timer' }}</div>
         @if (timers.sleepTimer(); as sleep) {
-          <ion-button class="sleep-pause" expand="block" fill="outline" [disabled]="pending()" (click)="toggleSleepPause()">{{ sleep.pausedAt ? 'Продолжить сон' : 'Пауза сна' }}</ion-button>
+          <div class="sleep-actions" role="group" aria-label="Управление сном">
+            <ion-button class="night-control-btn" expand="block" fill="outline" [disabled]="pending()" (click)="toggleSleepPause()">{{ sleep.pausedAt ? 'Продолжить' : 'Пауза' }}</ion-button>
+            <ion-button class="night-control-btn" expand="block" [disabled]="pending()" (click)="finishSleep()">Завершение</ion-button>
+          </div>
         }
         @if (error()) { <p class="danger" role="alert">{{ error() }}</p> }
         @if (!timers.sleepTimer() && !wake.isNight()) {
@@ -40,7 +43,8 @@ import { DurationFormatPipe } from '../../pipes/duration-format.pipe';
     p { margin: 8px 0; } ion-progress-bar { margin-top: 14px; height: 6px; border-radius: 4px; }
     ion-button { min-height: 44px; margin: 0; } ion-button ion-badge { margin-left: 8px; }
     .feeding { border-top: 1px solid #333; padding-top: 12px; margin-top: 16px; }
-    ion-button.sleep-pause { min-height: 52px; }
+    .sleep-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .sleep-actions ion-button { min-height: 52px; --padding-start: 4px; --padding-end: 4px; }
     .warning { color: var(--ion-color-warning); } .danger { color: var(--ion-color-danger); }
   `,
 })
@@ -62,13 +66,18 @@ export class LiveStatusBannerComponent {
   toggleSide(): void {
     this.wake.selectedNextBreastSide.update(side => side === 'left' ? 'right' : 'left');
   }
-  async toggleSleepPause(): Promise<void> {
+  toggleSleepPause(): Promise<void> {
+    return this.updateSleep(() => this.timers.sleepTimer()?.pausedAt ? this.timers.resumeSleep() : this.timers.pauseSleep());
+  }
+  finishSleep(): Promise<void> {
+    return this.updateSleep(() => this.timers.stopSleep());
+  }
+  private async updateSleep(operation: () => Promise<unknown>): Promise<void> {
     if (this.pending()) return;
     this.pending.set(true);
     this.error.set('');
     try {
-      if (this.timers.sleepTimer()?.pausedAt) await this.timers.resumeSleep();
-      else await this.timers.pauseSleep();
+      await operation();
     } catch (reason) {
       this.error.set(reason instanceof Error ? reason.message : 'Не удалось изменить таймер сна.');
     } finally {

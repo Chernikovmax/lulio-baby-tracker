@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { Preferences } from '@capacitor/preferences';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BreastfeedingEvent, SleepEvent } from '../../../../core/models/tracker.models';
+import type { AnyTrackerEvent, BreastfeedingEvent, SleepEvent } from '../../../../core/models/tracker.models';
 import { StorageService } from '../../../../core/services/storage.service';
 import { EventTimeModalComponent } from './event-time-modal.component';
 
@@ -15,7 +15,7 @@ const local = (value: string) => {
   return date.toISOString().slice(0, 16);
 };
 
-async function setup(event: SleepEvent | BreastfeedingEvent = sleep) {
+async function setup(event: AnyTrackerEvent = sleep) {
   TestBed.configureTestingModule({});
   const storage = TestBed.inject(StorageService);
   await storage.ready();
@@ -27,7 +27,7 @@ async function setup(event: SleepEvent | BreastfeedingEvent = sleep) {
   return { storage, modal };
 }
 
-describe('Редактирование времени сохранённых записей', () => {
+describe('Редактирование сохранённых событий', () => {
   beforeEach(async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-23T12:00:00Z'));
@@ -40,7 +40,7 @@ describe('Редактирование времени сохранённых з�
   });
 
   it('исправляет забытый сон через полночь и восстанавливает ту же запись после перезапуска', async () => {
-    const { storage, modal } = await setup();
+    const { modal } = await setup();
     expect(modal.timeModel().startTime).toBe(local('2026-10-20T22:00:00Z'));
     expect(modal.timeModel().endTime).toBe(local('2026-10-21T08:00:00Z'));
     modal.timeModel.update(value => ({ ...value, endTime: local('2026-10-21T06:00:12.345Z') }));
@@ -49,7 +49,56 @@ describe('Редактирование времени сохранённых з�
     TestBed.resetTestingModule();
     const restored = TestBed.inject(StorageService);
     await restored.ready();
-    expect(restored.events()).toEqual([{ ...sleep, startTime: '2026-10-20T22:00:00.000Z', endTime: '2026-10-21T06:00:00.000Z', updatedAt: '2026-10-23T12:00:00.000Z' }]);
+    expect(restored.events()).toEqual([{ ...sleep, endTime: '2026-10-21T06:00:00.000Z', updatedAt: '2026-10-23T12:00:00.000Z' }]);
+  });
+
+  it('не меняет версию сна при сохранении без правок', async () => {
+    const { storage, modal } = await setup();
+    await modal.save();
+    expect(storage.events()).toStrictEqual([sleep]);
+  });
+
+  it('при правке заметки сохраняет последнюю грудь, даже если таймер записал для неё 0 секунд', async () => {
+    const event: BreastfeedingEvent = { id: 'feeding', type: 'breastfeeding', startTime: '2026-10-23T10:00:00Z', endTime: '2026-10-23T10:05:00Z',
+      leftDurationSec: 300, rightDurationSec: 0, lastSide: 'right', updatedAt: '2026-10-23T10:05:00Z' };
+    const { storage, modal } = await setup(event);
+    modal.timeForm.note().value.set('Исправлено');
+    await modal.save();
+    expect(storage.events()).toEqual([{ ...event, note: 'Исправлено', updatedAt: '2026-10-23T12:00:00.000Z' }]);
+  });
+
+  it('меняет дневной сон на ночной, не меняя время, паузы и метки', async () => {
+    const event: SleepEvent = { ...sleep, isNightSleep: false, pauses: [{ startTime: '2026-10-21T01:00:00Z', endTime: '2026-10-21T01:30:00Z' }] };
+    const { storage, modal } = await setup(event);
+    modal.timeForm.sleepType().value.set('night');
+    modal.timeForm.note().value.set('');
+    await modal.save();
+    expect(storage.events()).toEqual([{ ...event, note: undefined, isNightSleep: true, updatedAt: '2026-10-23T12:00:00.000Z' }]);
+  });
+
+  it('исправляет последнюю грудь, не округляя длительность и не удаляя паузу из интервала', async () => {
+    const event: BreastfeedingEvent = { id: 'feeding', type: 'breastfeeding', startTime: '2026-10-23T10:00:01.000Z', endTime: '2026-10-23T10:30:02.000Z',
+      leftDurationSec: 301, rightDurationSec: 302, lastSide: 'right', updatedAt: '2026-10-23T10:30:02.000Z' };
+    const { storage, modal } = await setup(event);
+    modal.timeForm.lastSide().value.set('left');
+    await modal.save();
+    expect(storage.events()).toEqual([{ ...event, lastSide: 'left', updatedAt: '2026-10-23T12:00:00.000Z' }]);
+  });
+
+  const common = { id: 'event', startTime: '2026-10-23T10:00:01Z', updatedAt: '2026-10-23T10:00:01Z' };
+  const changes = [
+    [{ ...common, type: 'bottle', content: 'formula', volumeMl: 40 }, { bottleContent: 'water', volumeMl: 60 }, { content: 'water', volumeMl: 60 }],
+    [{ ...common, type: 'diaper', state: 'wet' }, { diaperState: 'mixed' }, { state: 'mixed' }],
+    [{ ...common, type: 'growth', weightKg: 4, heightCm: 52 }, { weightKg: '', heightCm: '54,5', headCm: '36' }, { weightKg: undefined, heightCm: 54.5, headCm: 36 }],
+    [{ ...common, type: 'pumping', side: 'left', volumeMl: 10 }, { pumpingSide: 'both', volumeMl: 40 }, { side: 'both', volumeMl: 40 }],
+    [{ ...common, type: 'solids', food: 'Яблоко', amountGrams: 10 }, { food: 'Груша', amountGrams: null }, { food: 'Груша', amountGrams: undefined }],
+  ] as const satisfies readonly (readonly [AnyTrackerEvent, object, Partial<AnyTrackerEvent>])[];
+
+  it.each(changes)('сохраняет поля события и заметку под исходным ID (%#)', async (event, patch, expected) => {
+    const { storage, modal } = await setup(event);
+    modal.timeModel.update(value => ({ ...value, ...patch, note: 'Исправлено' }));
+    await modal.save();
+    expect(storage.events()).toEqual([{ ...event, ...expected, note: 'Исправлено', updatedAt: '2026-10-23T12:00:00.000Z' }]);
   });
 
   it('сокращает забытое кормление с часа до времени у каждой груди и восстанавливает исправленную запись', async () => {
