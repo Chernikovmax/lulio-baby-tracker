@@ -68,6 +68,11 @@ export interface GrowthEvent extends BaseEvent {
   headCm?: number;
 }
 export type AnyTrackerEvent = SleepEvent | BreastfeedingEvent | BottleEvent | SolidsEvent | PumpingEvent | DiaperEvent | GrowthEvent;
+export function feedingEnd(event: AnyTrackerEvent): string | null {
+  return event.type === 'breastfeeding' || event.type === 'bottle' || event.type === 'solids'
+    ? event.endTime ?? event.startTime : null;
+}
+
 export interface ActiveSleepTimer {
   /** Allocated once at start; legacy snapshots receive an ID during storage migration. */
   id?: string;
@@ -80,6 +85,7 @@ export interface ActiveBreastTimer {
   startedAt: string;
   activeSide: BreastSide | null;
   currentSideStartedAt: string | null;
+  pausedAt?: string;
   accumulatedLeftSec: number;
   accumulatedRightSec: number;
   lastActiveSide: BreastSide;
@@ -192,6 +198,8 @@ export function isActiveSleepTimer(value: unknown): value is ActiveSleepTimer {
 export function isActiveBreastTimer(value: unknown): value is ActiveBreastTimer {
   if (!isRecord(value) || !isIsoTimestamp(value['startedAt']) || !isBreastSide(value['lastActiveSide']) ||
     !nonnegative(value['accumulatedLeftSec']) || !nonnegative(value['accumulatedRightSec'])) return false;
+  if (value['pausedAt'] !== undefined && (!isIsoTimestamp(value['pausedAt']) ||
+    Date.parse(value['pausedAt']) < Date.parse(value['startedAt']))) return false;
   return value['activeSide'] === null ? value['currentSideStartedAt'] === null :
     isBreastSide(value['activeSide']) && value['activeSide'] === value['lastActiveSide'] &&
     isIsoTimestamp(value['currentSideStartedAt']) && Date.parse(value['currentSideStartedAt']) >= Date.parse(value['startedAt']);

@@ -1,5 +1,5 @@
 import type { AnyTrackerEvent, SleepEvent } from '../../core/models/tracker.models';
-import { sleepIntervals } from '../../core/models/tracker.models';
+import { feedingEnd, sleepIntervals } from '../../core/models/tracker.models';
 
 interface Interval { start: number; end: number; }
 export interface PatternBlock { start: number; end: number; night: boolean; label: string; }
@@ -35,7 +35,13 @@ export function calculateStats(events: readonly AnyTrackerEvent[], today: number
     night,
     intervals: merge(sleeps.filter(sleep => sleep.isNightSleep === night).flatMap(sleep => sleepIntervals(sleep.startTime, sleep.endTime, sleep.pauses))),
   }));
-  const feedings = events.filter(event => ['breastfeeding', 'bottle', 'solids'].includes(event.type) && Date.parse(event.startTime) <= now);
+  const feedings: { id: string; type: string; time: number }[] = [];
+  for (const event of events) {
+    const completed = feedingEnd(event);
+    if (!completed) continue;
+    const time = Date.parse(completed);
+    if (time >= start && time < end && time <= now) feedings.push({ id: event.id, type: event.type, time });
+  }
   const days: PatternDay[] = [];
   for (let index = 0; index < period; index++) {
     const day = new Date(date.getFullYear(), date.getMonth(), date.getDate() - period + index + 1);
@@ -62,9 +68,9 @@ export function calculateStats(events: readonly AnyTrackerEvent[], today: number
       }
     }
     days.push({ start: from, label: dayFormat.format(day), blocks, daySleepSec, nightSleepSec,
-      feedings: feedings.filter(event => Date.parse(event.startTime) >= from && Date.parse(event.startTime) < to).map(event => ({
-        id: event.id, position: position(Date.parse(event.startTime)),
-        label: `${event.type === 'breastfeeding' ? 'Грудное кормление' : event.type === 'bottle' ? 'Бутылочка' : 'Прикорм'}: ${timeLabel(Date.parse(event.startTime))}`,
+      feedings: feedings.filter(({ time }) => time >= from && time < to).map(({ id, type, time }) => ({
+        id, position: position(time),
+        label: `${type === 'breastfeeding' ? 'Грудное кормление' : type === 'bottle' ? 'Бутылочка' : 'Прикорм'}: ${timeLabel(time)}`,
       })),
     });
   }

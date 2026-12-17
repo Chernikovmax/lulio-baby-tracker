@@ -24,7 +24,7 @@
       <section aria-labelledby="pattern-title">
         <h2 id="pattern-title">Суточный ритм · 24 часа</h2>
         <ul class="legend"><li><i class="night"></i>Ночной сон</li><li><i class="day"></i>Дневной сон</li><li><i class="feeding"></i>Кормление</li></ul>
-        <p class="hint">Каждая строка — местные сутки от 00:00 до 24:00. Под графиком доступны точные интервалы.</p>
+        <p class="hint">Каждая строка — местные сутки от 00:00 до 24:00. Точки отмечают окончание кормлений. Под графиком доступны точные интервалы.</p>
         <div class="chart-scroll" tabindex="0" role="region" aria-label="График сна и кормлений по дням">
           <div class="chart">
             <div class="axis"><span></span><div><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></div>
@@ -47,16 +47,18 @@
         </details>
       </section>
       <section aria-labelledby="growth-title">
-        <div class="section-heading"><h2 id="growth-title">Рост и развитие</h2><ion-button (click)="growthOpen.set(true)">Добавить измерение</ion-button></div>
+        <div class="section-heading"><h2 id="growth-title">Рост и развитие</h2><ion-button (click)="growthEditor.set('new')">Добавить измерение</ion-button></div>
         <p class="hint">История за всё время. Прибавка сравнивается с предыдущим измерением того же показателя.</p>
         @if (!growthHistory().length) { <p>Измерений пока нет. Добавьте вес, рост или окружность головы малыша.</p> }
-        <ol class="growth-history">@for (row of growthHistory(); track row.id) {
-          <li><h3>{{ row.date }}</h3><dl>@for (measurement of row.measurements; track measurement.key) {
+        <ol class="growth-history">@for (row of growthHistory(); track row.event.id) {
+          <li><ion-card [button]="true" (click)="growthEditor.set(row.event)">
+            <div class="section-heading"><h3>{{ row.date }}</h3><ion-text color="primary">Изменить</ion-text></div><dl>@for (measurement of row.measurements; track measurement.key) {
             <div><dt>{{ measurement.label }}</dt><dd><strong>{{ measurement.value }}</strong><small>{{ measurement.gain }}</small></dd></div>
-          }</dl>@if (row.note) { <p>{{ row.note }}</p> }</li>
+          }</dl>@if (row.event.note) { <p>{{ row.event.note }}</p> }</ion-card></li>
         }</ol>
       </section>
     }
   </div>
 </ion-content>
-<app-growth-modal [isOpen]="growthOpen()" (closed)="growthOpen.set(false)" />
+@let editor = growthEditor();
+<app-growth-modal [isOpen]="editor !== null" [event]="editor === 'new' ? null : editor" (closed)="growthEditor.set(null)" />

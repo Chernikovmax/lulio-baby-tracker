@@ -79,7 +79,7 @@
               } @else {
                 <ion-item-sliding #sliding [disabled]="deletingIds().has(row.event.id)">
                   <ion-item lines="none" class="event-item">
-                    <div class="event-time">{{ row.event.startTime | date:'dd.MM.yyyy':'':'ru-RU' }}<br>{{ row.event.startTime | date:'HH:mm':'':'ru-RU' }}</div>
+                    <div class="event-time">{{ row.event.startTime | date:'dd.MM.yyyy':'':'ru-RU' }}<br>{{ row.event.startTime | date:'HH:mm':'':'ru-RU' }}@if (row.event.type === 'breastfeeding') {–{{ row.event.endTime | date:'HH:mm':'':'ru-RU' }}}</div>
                     <div class="event-copy"><strong>{{ eventTitle(row.event) }}</strong>
                       @if (eventDuration(row.event); as duration) { <small>{{ duration | durationFormat:'human' }}</small> }
                       @if (row.event.note) { <small>{{ row.event.note }}</small> }
@@ -108,7 +108,9 @@
   <app-sleep-modal [isOpen]="sleepModalOpen()" (closed)="sleepModalOpen.set(false)"></app-sleep-modal>
   <app-feeding-modal [isOpen]="feedingModalOpen()" [initialTab]="feedingInitialTab()" (closed)="feedingModalOpen.set(false)"></app-feeding-modal>
   <app-diaper-modal [isOpen]="diaperModalOpen()" (closed)="diaperModalOpen.set(false)"></app-diaper-modal>
-  <app-event-time-modal [event]="editingEvent()" (closed)="editingEvent.set(null)"></app-event-time-modal>
+  @let editing = editingEvent();
+  <app-growth-modal [isOpen]="editing?.type === 'growth'" [event]="editing?.type === 'growth' ? editing : null" (closed)="editingEvent.set(null)" />
+  <app-event-time-modal [event]="editing?.type === 'growth' ? null : editing" (closed)="editingEvent.set(null)" />
   @let deleting = pendingDelete();
   <ion-alert [isOpen]="deleting !== null" header="Удалить запись?" [message]="deleting ? eventTitle(deleting.event) : ''" [buttons]="deleteButtons" (didDismiss)="onDeleteDismiss($event.detail.role)"></ion-alert>
 </ion-content>

@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { IonButton, IonContent, IonHeader, IonSegment, IonSegmentButton, IonTitle, IonToolbar } from '@ionic/angular';
+import { IonButton, IonCard, IonContent, IonHeader, IonSegment, IonSegmentButton, IonText, IonTitle, IonToolbar } from '@ionic/angular';
 import type { GrowthEvent } from '../../core/models/tracker.models';
+import { compareGrowth, grams, growthMetrics } from '../../core/models/growth';
 import { ClockService } from '../../core/services/clock.service';
 import { StorageService } from '../../core/services/storage.service';
 import { GrowthModalComponent } from '../../shared/components/modals/growth-modal/growth-modal.component';
@@ -8,10 +9,13 @@ import { DurationFormatPipe } from '../../shared/pipes/duration-format.pipe';
 import { calculateStats } from './stats-calculations';
 
 const averageFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
+const measurementFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
+const gainFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3, signDisplay: 'exceptZero' });
+const dateFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 @Component({
   selector: 'app-stats-page',
-  imports: [IonButton, IonContent, IonHeader, IonSegment, IonSegmentButton, IonTitle, IonToolbar, DurationFormatPipe, GrowthModalComponent],
+  imports: [IonButton, IonCard, IonContent, IonHeader, IonSegment, IonSegmentButton, IonText, IonTitle, IonToolbar, DurationFormatPipe, GrowthModalComponent],
   templateUrl: './stats.page.html',
   styleUrl: './stats.page.scss',
 })
@@ -19,7 +23,7 @@ export class StatsPage {
   readonly storage = inject(StorageService);
   private readonly clock = inject(ClockService);
   readonly period = signal(7);
-  readonly growthOpen = signal(false);
+  readonly growthEditor = signal<GrowthEvent | 'new' | null>(null);
   private readonly today = computed(() => {
     const now = new Date(this.clock.now());
     return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -33,23 +37,20 @@ export class StatsPage {
     return average === null ? '—' : averageFormat.format(average);
   });
   readonly growthHistory = computed(() => {
-    const history = this.storage.events().filter((event): event is GrowthEvent => event.type === 'growth')
-      .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime) || Date.parse(a.updatedAt) - Date.parse(b.updatedAt) || a.id.localeCompare(b.id));
-    const previous: Partial<Record<'weightKg' | 'heightCm' | 'headCm', number>> = {};
+    const history = this.storage.events().filter((event): event is GrowthEvent => event.type === 'growth').sort(compareGrowth);
+    const previous: Partial<Record<typeof growthMetrics[number]['key'], number>> = {};
     return history.map(event => {
-      const measurements = (['weightKg', 'heightCm', 'headCm'] as const).flatMap(key => {
-        const value = event[key];
-        if (value === undefined) return [];
+      const measurements = growthMetrics.flatMap(({ key, label, unit }) => {
+        const raw = event[key];
+        if (raw === undefined) return [];
+        const value = key === 'weightKg' ? grams(raw) : raw;
         const prior = previous[key];
         previous[key] = value;
-        const delta = prior === undefined ? null : value - prior;
-        const unit = key === 'weightKg' ? 'кг' : 'см';
-        return [{ key, label: key === 'weightKg' ? 'Вес' : key === 'heightCm' ? 'Рост' : 'Окружность головы',
-          value: `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 }).format(value)} ${unit}`,
-          gain: delta === null ? 'Первое измерение' : `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3, signDisplay: 'exceptZero' }).format(delta)} ${unit} к предыдущему`,
+        return [{ key, label, value: `${measurementFormat.format(value)} ${unit}`,
+          gain: prior === undefined ? 'Первое измерение' : `${gainFormat.format(value - prior)} ${unit} к предыдущему`,
         }];
       });
-      return { id: event.id, date: new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(Date.parse(event.startTime)), measurements, note: event.note };
+      return { event, date: dateFormat.format(Date.parse(event.startTime)), measurements };
     }).reverse();
   });
 

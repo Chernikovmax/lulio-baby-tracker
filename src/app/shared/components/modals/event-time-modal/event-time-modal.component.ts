@@ -6,18 +6,14 @@ import { BOTTLE_CONTENT_OPTIONS } from '../../../../core/services/bottle-prefere
 import { StorageService } from '../../../../core/services/storage.service';
 import { RussianSheetDirective } from '../russian-sheet.directive';
 
-function localTimestamp(value: string): string {
-  const date = new Date(value);
-  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
-  return date.toISOString().slice(0, 16);
-}
+import { localDateTime } from '../../../local-date-time';
 
-const optionalNumber = (raw: string) => raw.trim() ? Number(raw.trim().replace(',', '.')) : undefined;
+type EditableEvent = Exclude<AnyTrackerEvent, { type: 'growth' }>;
 
-function eventFields(event: AnyTrackerEvent | null) {
+function eventFields(event: EditableEvent | null) {
   return {
-    startTime: event ? localTimestamp(event.startTime) : '',
-    endTime: event?.endTime ? localTimestamp(event.endTime) : '',
+    startTime: event ? localDateTime(new Date(event.startTime)) : '',
+    endTime: event?.endTime ? localDateTime(new Date(event.endTime)) : '',
     note: event?.note ?? '',
     sleepType: event?.type === 'sleep' && event.isNightSleep ? 'night' : 'day',
     leftMinutes: event?.type === 'breastfeeding' ? Math.round(event.leftDurationSec / 60) : 0,
@@ -29,9 +25,6 @@ function eventFields(event: AnyTrackerEvent | null) {
     amountGrams: event?.type === 'solids' ? event.amountGrams ?? null : null,
     pumpingSide: (event?.type === 'pumping' ? event.side : 'both') as BreastSide | 'both',
     diaperState: (event?.type === 'diaper' ? event.state : 'wet') as DiaperState,
-    weightKg: event?.type === 'growth' ? String(event.weightKg ?? '') : '',
-    heightCm: event?.type === 'growth' ? String(event.heightCm ?? '') : '',
-    headCm: event?.type === 'growth' ? String(event.headCm ?? '') : '',
   };
 }
 
@@ -75,11 +68,6 @@ function eventFields(event: AnyTrackerEvent | null) {
               @case ('diaper') {
                 <label>Тип подгузника<select [formField]="timeForm.diaperState"><option value="wet">Мокрый</option><option value="dirty">Грязный</option><option value="mixed">Смешанный</option></select></label>
               }
-              @case ('growth') {
-                <label>Вес, кг<input type="text" inputmode="decimal" [formField]="timeForm.weightKg"></label>
-                <label>Рост, см<input type="text" inputmode="decimal" [formField]="timeForm.heightCm"></label>
-                <label>Окружность головы, см<input type="text" inputmode="decimal" [formField]="timeForm.headCm"></label>
-              }
             }
             <label>Заметка<textarea rows="2" [formField]="timeForm.note"></textarea></label>
             @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
@@ -91,7 +79,7 @@ function eventFields(event: AnyTrackerEvent | null) {
   styles: [`.sheet-content{--padding-bottom:24px}.panel{padding:20px 18px;display:grid;gap:16px}label{display:grid;gap:8px;font-weight:600}input,select,textarea{box-sizing:border-box;min-width:0;width:100%;font:inherit;padding:13px;border-radius:12px;border:1px solid var(--ion-color-medium);background:var(--ion-background-color);color:var(--ion-text-color);min-height:52px}p{margin:0}.error{color:var(--ion-color-danger)}ion-button{min-height:52px}`],
 })
 export class EventTimeModalComponent {
-  readonly event = input<AnyTrackerEvent | null>(null);
+  readonly event = input<EditableEvent | null>(null);
   readonly closed = output<void>();
   private readonly storage = inject(StorageService);
   readonly pending = signal(false);
@@ -180,10 +168,6 @@ export class EventTimeModalComponent {
             break;
           case 'diaper':
             updated = { ...current, ...base, state: value.diaperState };
-            break;
-          case 'growth':
-            updated = { ...current, ...base, weightKg: optionalNumber(value.weightKg), heightCm: optionalNumber(value.heightCm), headCm: optionalNumber(value.headCm) };
-            if (!isAnyTrackerEvent(updated)) throw new Error('Укажите хотя бы одно измерение. Значения должны быть положительными числами.');
             break;
         }
         if (!isAnyTrackerEvent(updated)) throw new Error('Проверьте значения полей события.');

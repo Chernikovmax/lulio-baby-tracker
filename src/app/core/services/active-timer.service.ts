@@ -99,7 +99,7 @@ export class ActiveTimerService {
       const now = Math.max(Date.now(), Date.parse(timer.currentSideStartedAt ?? timer.startedAt));
       const settled = this.settle(timer, now);
       return { ...data, activeTimers: { ...data.activeTimers, breastTimer: {
-        ...settled, activeSide: side, lastActiveSide: side, currentSideStartedAt: new Date(now).toISOString(),
+        ...settled, pausedAt: undefined, activeSide: side, lastActiveSide: side, currentSideStartedAt: new Date(now).toISOString(),
       } } };
     });
   }
@@ -108,7 +108,9 @@ export class ActiveTimerService {
     return this.storage.update(data => {
       const timer = data.activeTimers.breastTimer;
       if (!timer || timer.activeSide === null) return data;
-      return { ...data, activeTimers: { ...data.activeTimers, breastTimer: this.settle(timer, Date.now()) } };
+      const now = Math.max(Date.now(), Date.parse(timer.currentSideStartedAt ?? timer.startedAt));
+      const paused = { ...this.settle(timer, now), pausedAt: new Date(now).toISOString() };
+      return { ...data, activeTimers: { ...data.activeTimers, breastTimer: paused } };
     });
   }
 
@@ -119,13 +121,15 @@ export class ActiveTimerService {
       if (!timer) return data;
       const now = Math.max(Date.now(), Date.parse(timer.currentSideStartedAt ?? timer.startedAt));
       const settled = this.settle(timer, now);
-      const endTime = new Date(now).toISOString();
+      const updatedAt = new Date(now).toISOString();
+      const endTime = timer.activeSide === null ? timer.pausedAt ?? updatedAt : updatedAt;
       event = {
-        id: crypto.randomUUID(), type: 'breastfeeding', startTime: timer.startedAt, endTime, updatedAt: endTime,
+        id: crypto.randomUUID(), type: 'breastfeeding', startTime: timer.startedAt, endTime, updatedAt,
         leftDurationSec: Math.floor(settled.accumulatedLeftSec), rightDurationSec: Math.floor(settled.accumulatedRightSec), lastSide: settled.lastActiveSide,
       };
       return { ...data, events: [...data.events, event], activeTimers: { ...data.activeTimers, breastTimer: null } };
     });
+    this.clock.refresh();
     return event;
   }
 

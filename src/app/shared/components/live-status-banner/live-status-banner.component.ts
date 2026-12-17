@@ -27,7 +27,11 @@ import { DurationFormatPipe } from '../../pipes/duration-format.pipe';
           <p [class.warning]="wake.status() === 'approaching'" [class.danger]="wake.isOvertired()">{{ statusText() }}</p>
         }
         <div class="feeding">
-          <span>После еды: {{ wake.timeSinceLastFeedingSec() | durationFormat }}</span>
+          @if (timers.breastTimer(); as feeding) {
+            <span>{{ feeding.activeSide === null ? 'Кормление на паузе' : 'Идёт кормление' }}</span>
+          } @else {
+            <span>После еды: {{ wake.timeSinceLastFeedingSec() | durationFormat }}</span>
+          }
           <ion-button fill="outline" size="small" (click)="toggleSide()" [attr.aria-label]="'Следующая грудь: ' + (wake.selectedNextBreastSide() === 'left' ? 'левая' : 'правая') + '. Нажмите, чтобы изменить'">
             Следующая <ion-badge>{{ wake.selectedNextBreastSide() === 'left' ? 'Л' : 'П' }}</ion-badge>
           </ion-button>

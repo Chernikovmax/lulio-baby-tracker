@@ -61,9 +61,9 @@ src/app/
 | **24-hour daily pattern** | One 24h band per day for 7/14/30 days; blue blocks indicate sleep and dots indicate feedings | `IonSegment` for the range + custom SVG/CSS Grid bands |
 | **Developmental leaps calendar** | Horizontal timeline covering weeks 1–75 with cloud/sun icons and expanded descriptions of difficult phases and emerging skills | Horizontal flex week container + `IonAccordionGroup`, `IonAccordion` |
 
-Event entry defaults use the current local date/time on every sheet opening, not the component's creation time. Sleep and manual breastfeeding start/end inputs both default to now and require adjustment to a valid completed interval. Growth date defaults to today on each opening; new profile date fields default to today without replacing saved profile dates.
+Event entry defaults use the current local date/time on every sheet opening, not the component's creation time. Sleep start/end and the manual breastfeeding start default to now; completed intervals cannot extend into the future. Growth entry defaults to the current local date and minute on each opening; new profile date fields default to today without replacing saved profile dates.
 
-Diaper entry includes an editable date/time; all three state buttons save at that chosen instant. Feeding → Breast → Manual records start/end, whole minutes on each breast (excluding pauses), last breast and optional note. The total must be positive and fit within the interval; the last breast must have nonzero time. Manual entries use ordinary persisted/synchronized breastfeeding events and leave active timers unchanged.
+Diaper entry includes an editable date/time; all three state buttons save at that chosen instant. Feeding → Breast → Manual records the start, whole minutes on each breast, last breast and optional note. The end is the start plus the positive total duration; the last breast must have nonzero time. Manual entries use ordinary persisted/synchronized breastfeeding events and leave active timers unchanged.
 
 Honor Magic Capsule remains **not implemented**: its official integration requires Honor app registration/App ID and granted access, neither available in this checkout. References: [integration guide](https://developer.honor.com/cn/doc/guides/101454), [approval/configuration flow](https://developer.honor.com/cn/doc/guides/101455). Android notification-shade timers below are a separate feature, not capsule support.
 
@@ -155,6 +155,7 @@ export interface ActiveBreastTimer {
   startedAt: string;
   activeSide: BreastSide | null;
   currentSideStartedAt: string | null;
+  pausedAt?: string;
   accumulatedLeftSec: number;
   accumulatedRightSec: number;
   lastActiveSide: BreastSide;
@@ -332,7 +333,7 @@ readonly bottleForm = form(this.bottleModel, (path) => {
 ### 6.3 `ActiveTimerService`
 
 - Exposes `startSleep()`, `stopSleep()`, `cancelSleep()`, `startBreastfeeding(side)`, `switchBreast(side)`, `pauseBreastfeeding()`, `stopBreastfeeding()`, and `cancelBreastfeeding()`.
-- Switching to a breast **resumes** breastfeeding after a pause.
+- Switching to a breast **resumes** breastfeeding after a pause. Finishing while paused ends the feed at the start of the final pause. Resuming clears that timestamp. For legacy paused timers without a pause timestamp, use the finish time. Do not infer pauses in stored events.
 - Sleep and breastfeeding timers operate **independently**.
 - Stopping a timer **atomically creates an event and clears the active timer**; canceling it clears the timer **without creating an event**.
 - Calling a stop method again after completion returns `null`.
@@ -346,7 +347,7 @@ readonly bottleForm = form(this.bottleModel, (path) => {
 - During active sleep, wake-window duration is **zero**.
 - `normProgressRatio()` is **not capped at 1**, so overtiredness can be represented accurately.
 - Age for wake-window norms is calculated in **calendar days since the actual birth date**.
-- Time since last feeding is measured from the **start** of the most recent **breastfeeding, bottle feeding, or solid-food event**. **Pumping is not a feeding.**
+- Time since last feeding is measured from the latest nonfuture **end** of breastfeeding, bottle feeding or solid food. Use the single recorded timestamp when no end exists. Pumping is excluded. While breastfeeding, show «Идёт кормление» or «Кормление на паузе» instead of elapsed time. Cancellation restores the previous elapsed time.
 - Recommended next breast is the **opposite** of the last breast used in the most recently **completed** breastfeeding event. Default to **left** if there is no history.
 - Preserve a user's manual next-breast selection across unrelated changes; reset it when the last breastfeeding event changes.
 
@@ -374,17 +375,18 @@ readonly bottleForm = form(this.bottleModel, (path) => {
 - `QuickActionDockComponent` stays above the tab bar, with four 72px-tall actions. Active timers remain visible when sheets close; paused breastfeeding keeps its badge without pulsing. Reduced-motion preferences disable the pulse.
 - Sleep, feeding, and diaper sheets use `IonModal` breakpoints `[0, 0.55, 0.9]`, initially `0.55`. The handle expands the sheet to reach longer forms. Its accessibility label is localized through the documented `handle` shadow part because Ionic 9 hardcodes English text.
 - Entry controls use Signal Forms `form()` and `FormField`. Sleep supports day/night live tracking and manual intervals; breastfeeding preserves separate left/right totals with one running side at a time; bottle chips add volume; diaper choices save immediately with an optional note. Persistence failures leave entered data visible.
-- Daily summaries use local calendar-day boundaries, including daylight-saving transitions. Completed sleep is clipped to its overlap with the day; overlapping intervals of the same sleep category count once. Feedings and diapers belong to the day of their start timestamp. These rules do not split or rewrite stored events.
+- «Ночь и день» uses the existing night-to-night window with local midnight fallbacks. Count only completed feedings (including bottle volume) by end, diapers by start. The diary remains ordered by start and shows both times for breastfeeding. Editing its start or side durations recalculates the end from the start and the sum of active durations, without adding pauses.
 - Events are sorted by timestamp rather than storage order. Wake badges show the gap between consecutive completed sleeps, including a preceding sleep from another day; overlapping sleeps produce no negative gap. Deletion is available both by swipe and by a visible accessible button.
 - **Ionic 9 entrypoint:** `@ionic/angular@9.0.8` (also the latest release checked during implementation) exports standalone components from `@ionic/angular`, not `@ionic/angular/standalone`. Individual imports use the supported root entrypoint with user approval; no `IonicModule` or compatibility shim is used.
 
 ### 6.8 Implemented Statistics UI
 
-- `/tabs/stats` has a Russian 7/14/30-day `IonSegment`, ending with the current local day. Each chart row spans local wall-clock time 00:00–24:00; night/day sleep use distinct colors and block heights, with feeding dots and an expandable text alternative.
+- `/tabs/stats` has a Russian 7/14/30-day `IonSegment`, ending with the current local day. Each chart row spans local wall-clock time 00:00–24:00; night/day sleep use distinct colors and block heights, with dots and text labels at feeding completion, including across midnight, and an expandable text alternative.
 - Sleep is clipped to each calendar day and overlapping intervals within each sleep category are merged. Only completed sleeps ending by the current time are included; ongoing timers are not counted. Daily sleep and feeding averages divide by the entire selected period, including today and days without records. Pumping is excluded from feeding counts.
 - Average wake windows use full positive gaps between merged completed sleeps whose next sleep begins in the selected period, including a preceding sleep outside the period. Missing sleep or wake-window history displays `—`, not an invented duration.
-- Growth history covers all dates independently of the period selector. Weight, height and head circumference each compare against their own preceding measurement; absent fields do not reset the baseline. Same-date entries are ordered by `updatedAt`, then ID.
-- `GrowthModalComponent` uses Signal Forms and the existing storage API. At least one positive measurement and a valid nonfuture local date are required; comma and dot decimals are accepted. The sheet opens at `0.9` to expose the full form, prevents dismissal while saving, and preserves entered values on persistence failure.
+- Growth history covers all dates independently of the period selector. Each row displays local date and time and opens the same editor as the diary. Parents may change the time, note or individual values and confirm deletion of the whole record. Keep at least one positive measurement; the local time cannot be in the future.
+- Enter and display weight and weight changes in whole grams. Persist kilograms without migrating or guessing corrections to existing values. Height and head circumference remain in centimetres, allowing comma or dot decimals. Preserve unchanged timestamps and values, including legacy precision.
+- Each metric compares with its own preceding observation by measurement time, then update time and ID. Missing values do not reset the baseline. For new, changed or moved measurements, ask once before saving any increases strictly above twice the previous value. List all affected metrics, excluding the edited record from the baseline. First measurements, decreases, exact doubling and note-only changes need no warning. Cancelling keeps the form intact. Do not overwrite or delete a record changed since opening it.
 
 ### 6.9 Implemented Leaps UI
 

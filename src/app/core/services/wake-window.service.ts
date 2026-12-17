@@ -1,6 +1,6 @@
 import { Service, computed, inject, linkedSignal } from '@angular/core';
 import { WAKE_NORMS } from '../constants/wake-norms.const';
-import { BreastfeedingEvent, BreastSide, WakeStatusLevel } from '../models/tracker.models';
+import { BreastfeedingEvent, BreastSide, WakeStatusLevel, feedingEnd } from '../models/tracker.models';
 import { ClockService } from './clock.service';
 import { NightPeriodService } from './night-period.service';
 import { StorageService } from './storage.service';
@@ -64,12 +64,16 @@ export class WakeWindowService {
   readonly lastFeedingTime = computed(() => {
     const now = this.clock.now();
     let latest: string | null = null;
+    let latestMs = -Infinity;
     for (const event of this.storage.events()) {
-      if ((event.type === 'breastfeeding' || event.type === 'bottle' || event.type === 'solids') &&
-        Date.parse(event.startTime) <= now && (latest === null || Date.parse(event.startTime) > Date.parse(latest))) latest = event.startTime;
+      const end = feedingEnd(event);
+      if (!end) continue;
+      const time = Date.parse(end);
+      if (time <= now && time > latestMs) {
+        latest = end;
+        latestMs = time;
+      }
     }
-    const active = this.storage.activeTimers().breastTimer;
-    if (active && Date.parse(active.startedAt) <= now && (latest === null || Date.parse(active.startedAt) > Date.parse(latest))) latest = active.startedAt;
     return latest;
   });
   readonly timeSinceLastFeedingSec = computed(() => {

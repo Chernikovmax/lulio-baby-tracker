@@ -89,7 +89,6 @@ describe('Редактирование сохранённых событий', (
   const changes = [
     [{ ...common, type: 'bottle', content: 'formula', volumeMl: 40 }, { bottleContent: 'water', volumeMl: 60 }, { content: 'water', volumeMl: 60 }],
     [{ ...common, type: 'diaper', state: 'wet' }, { diaperState: 'mixed' }, { state: 'mixed' }],
-    [{ ...common, type: 'growth', weightKg: 4, heightCm: 52 }, { weightKg: '', heightCm: '54,5', headCm: '36' }, { weightKg: undefined, heightCm: 54.5, headCm: 36 }],
     [{ ...common, type: 'pumping', side: 'left', volumeMl: 10 }, { pumpingSide: 'both', volumeMl: 40 }, { side: 'both', volumeMl: 40 }],
     [{ ...common, type: 'solids', food: 'Яблоко', amountGrams: 10 }, { food: 'Груша', amountGrams: null }, { food: 'Груша', amountGrams: undefined }],
   ] as const satisfies readonly (readonly [AnyTrackerEvent, object, Partial<AnyTrackerEvent>])[];

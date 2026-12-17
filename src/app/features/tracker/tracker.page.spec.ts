@@ -103,6 +103,7 @@ describe('Итоги ночи и следующего дня', () => {
       diaper('before', 19, 20), diaper('during', 19, 22), diaper('day', 20, 12), diaper('next', 20, 21),
       { id: 'bottle', type: 'bottle', startTime: iso(19, 23), updatedAt: iso(19, 23), content: 'formula', volumeMl: 120 },
       { id: 'solids', type: 'solids', startTime: iso(20, 12), updatedAt: iso(20, 12), food: 'Каша' },
+      { id: 'breast', type: 'breastfeeding', startTime: iso(20, 20), endTime: iso(20, 21), updatedAt: iso(20, 21), leftDurationSec: 3600, rightDurationSec: 0, lastSide: 'left' },
     ]);
     expect(page.summary()).toEqual({ daytime: 3600, nighttime: 36000, feedings: 2, bottleMl: 120, diapers: 2 });
     page.moveDate(-1);
@@ -110,6 +111,7 @@ describe('Итоги ночи и следующего дня', () => {
     expect(page.summary().diapers).toBe(1);
     page.moveDate(2);
     expect(page.summary().nighttime).toBe(3600);
+    expect(page.summary().feedings).toBe(1);
     expect(page.summary().diapers).toBe(1);
   });
 
@@ -122,7 +124,7 @@ describe('Итоги ночи и следующего дня', () => {
     expect(page.summary().diapers).toBe(1);
   });
 
-  it('обновляет незавершённый сон и кормление, не включая новую ночь до следующей даты', () => {
+  it('обновляет сон, но не учитывает незавершённое кормление и следующую ночь', () => {
     vi.setSystemTime(localDate(20, 3));
     const { page, activeTimers, clock } = setup();
     activeTimers.set({
@@ -131,7 +133,7 @@ describe('Итоги ночи и следующего дня', () => {
         accumulatedLeftSec: 60, accumulatedRightSec: 0, lastActiveSide: 'left' },
     });
     expect(page.summary().nighttime).toBe(5 * 3600);
-    expect(page.summary().feedings).toBe(1);
+    expect(page.summary().feedings).toBe(0);
     vi.setSystemTime(localDate(20, 4));
     clock.refresh();
     expect(page.summary().nighttime).toBe(6 * 3600);

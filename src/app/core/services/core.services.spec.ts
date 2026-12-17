@@ -91,11 +91,29 @@ describe('Ядро трекера', () => {
     await timers.switchBreast('left');
     vi.setSystemTime(Date.now() + 600);
     const result = await timers.stopBreastfeeding();
-    expect(result).toMatchObject({ startTime: '2026-10-20T11:00:00.000Z', leftDurationSec: 3601, rightDurationSec: 2, lastSide: 'left' });
+    expect(result).toMatchObject({ startTime: '2026-10-20T11:00:00.000Z', endTime: new Date().toISOString(), leftDurationSec: 3601, rightDurationSec: 2, lastSide: 'left' });
     const backup = JSON.parse(await storage.exportBackup()) as unknown;
     expect(isTrackerBackup(backup)).toBe(true);
   });
 
+  it('начинает отсчёт после еды с нуля, а при завершении на паузе — с момента паузы', async () => {
+    const { timers, wake } = await setup();
+    await timers.startBreastfeeding('left', 10);
+    expect(wake.timeSinceLastFeedingSec()).toBeNull();
+    await timers.stopBreastfeeding();
+    expect(wake.timeSinceLastFeedingSec()).toBe(0);
+    vi.setSystemTime(new Date('2026-10-20T13:00:00Z'));
+    await timers.startBreastfeeding('right');
+    vi.setSystemTime(new Date('2026-10-20T13:10:00Z'));
+    await timers.pauseBreastfeeding();
+    TestBed.resetTestingModule();
+    vi.setSystemTime(new Date('2026-10-20T13:20:00Z'));
+    const resumed = await setup();
+    expect(await resumed.timers.stopBreastfeeding()).toMatchObject({
+      endTime: '2026-10-20T13:10:00.000Z', updatedAt: '2026-10-20T13:20:00.000Z', rightDurationSec: 600,
+    });
+    expect(resumed.wake.timeSinceLastFeedingSec()).toBe(600);
+  });
   it.each([-1, 61, 0.5, Number.NaN])('не запускает таймеры с недопустимым смещением %s', async minutes => {
     const { timers, storage } = await setup();
     await expect(timers.startSleep(false, minutes)).rejects.toThrow('от 0 до 60');
@@ -178,7 +196,7 @@ describe('Ядро трекера', () => {
     expect(wake.selectedNextBreastSide()).toBe('left');
     await storage.saveEvent({ ...event, id: 'новое гв', startTime: '2026-10-20T11:00:00Z', endTime: '2026-10-20T11:10:00Z' });
     expect(wake.selectedNextBreastSide()).toBe('right');
-    expect(wake.timeSinceLastFeedingSec()).toBe(3600);
+    expect(wake.timeSinceLastFeedingSec()).toBe(3000);
   });
 
   it('использует только ПДР, отмечает погоду и не прижимает возраст к краям календаря', async () => {
@@ -212,13 +230,13 @@ describe('Ядро трекера', () => {
     await storage.saveEvent({ id: 'поздний сон', type: 'sleep', startTime: '2026-10-20T10:00:00Z', endTime: '2026-10-20T11:30:00Z', updatedAt: '2026-10-20T11:30:00Z', isNightSleep: false });
     await storage.saveEvent({ id: 'ранний сон', type: 'sleep', startTime: '2026-10-20T08:00:00Z', endTime: '2026-10-20T09:00:00Z', updatedAt: '2026-10-20T09:00:00Z', isNightSleep: false });
     await storage.saveEvent({ id: 'будущий сон', type: 'sleep', startTime: '2026-10-20T12:30:00Z', endTime: '2026-10-20T13:00:00Z', updatedAt: '2026-10-20T13:00:00Z', isNightSleep: false });
-    await storage.saveEvent({ id: 'бутылочка', type: 'bottle', content: 'formula', volumeMl: 90, startTime: '2026-10-20T11:00:00Z', updatedAt: '2026-10-20T11:00:00Z' });
+    await storage.saveEvent({ id: 'бутылочка', type: 'bottle', content: 'formula', volumeMl: 90, startTime: '2026-10-20T11:35:00Z', updatedAt: '2026-10-20T11:35:00Z' });
     await storage.saveEvent({ id: 'позднее гв', type: 'breastfeeding', startTime: '2026-10-20T11:30:00Z', endTime: '2026-10-20T11:40:00Z', updatedAt: '2026-10-20T11:40:00Z', leftDurationSec: 0, rightDurationSec: 0, lastSide: 'right' });
     await storage.saveEvent({ id: 'сцеживание', type: 'pumping', startTime: '2026-10-20T11:55:00Z', updatedAt: '2026-10-20T11:55:00Z', volumeMl: 50, side: 'both' });
     await storage.saveEvent({ id: 'будущее кормление', type: 'solids', food: 'каша', startTime: '2026-10-20T12:30:00Z', updatedAt: '2026-10-20T12:30:00Z' });
     expect(wake.lastSleepEnd()).toBe('2026-10-20T11:30:00Z');
-    expect(wake.lastFeedingTime()).toBe('2026-10-20T11:30:00Z');
-    expect(wake.timeSinceLastFeedingSec()).toBe(1800);
+    expect(wake.lastFeedingTime()).toBe('2026-10-20T11:40:00Z');
+    expect(wake.timeSinceLastFeedingSec()).toBe(1200);
   });
 
   it('оставляет прогресс бодрствования выше единицы после превышения нормы', async () => {

@@ -9,6 +9,17 @@ function sleep(id: string, start: Date, end: Date, night: boolean): SleepEvent {
 }
 
 describe('Статистика периода', () => {
+  it('показывает ГВ через полночь только в день окончания и исключает ещё не завершённое', () => {
+    const startTime = new Date(2026, 9, 19, 23, 55).toISOString();
+    const endTime = new Date(2026, 9, 20, 0, 5).toISOString();
+    const feed = { id: 'гв', type: 'breastfeeding', startTime, endTime, updatedAt: endTime,
+      leftDurationSec: 600, rightDurationSec: 0, lastSide: 'left' } as const;
+    const stats = calculateStats([feed], today, 7, now);
+    expect(stats.averageFeedings).toBe(1 / 7);
+    expect(stats.days.at(-1)?.feedings[0].label).toContain('00:05');
+    expect(stats.days.at(-1)?.feedings[0].position).toBeCloseTo(5 / 1440 * 100);
+    expect(calculateStats([feed], today, 7, today).averageFeedings).toBe(0);
+  });
   it('обрезает сон по границам календарных суток и не удваивает пересечения', () => {
     const events = [
       sleep('ночь', new Date(2026, 9, 19, 22), new Date(2026, 9, 20, 6), true),

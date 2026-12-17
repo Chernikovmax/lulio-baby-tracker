@@ -8,7 +8,7 @@ import {
 import { addIcons } from 'ionicons';
 import { calendarOutline, chevronBack, chevronForward, createOutline, refreshOutline, trashOutline } from 'ionicons/icons';
 import type { AnyTrackerEvent, SleepEvent } from '../../core/models/tracker.models';
-import { sleepIntervals } from '../../core/models/tracker.models';
+import { feedingEnd, sleepIntervals } from '../../core/models/tracker.models';
 import { ClockService } from '../../core/services/clock.service';
 import { StorageService } from '../../core/services/storage.service';
 import { SyncService } from '../../core/services/sync.service';
@@ -19,6 +19,7 @@ import { QuickActionDockComponent } from '../../shared/components/quick-action-d
 import { SleepModalComponent } from '../../shared/components/modals/sleep-modal/sleep-modal.component';
 import { FeedingModalComponent } from '../../shared/components/modals/feeding-modal/feeding-modal.component';
 import { DiaperModalComponent } from '../../shared/components/modals/diaper-modal/diaper-modal.component';
+import { GrowthModalComponent } from '../../shared/components/modals/growth-modal/growth-modal.component';
 import { EventTimeModalComponent } from '../../shared/components/modals/event-time-modal/event-time-modal.component';
 
 type EventFilter = 'all' | 'sleep' | 'food' | 'diaper';
@@ -37,7 +38,7 @@ const localDayStart = (date: Date): number => new Date(date.getFullYear(), date.
     DatePipe, DurationFormatPipe, IonAlert, IonButton, IonContent, IonFooter, IonIcon, IonItem, IonList,
     IonItemSliding, IonItemOptions, IonItemOption, IonLabel, IonSegment, IonSegmentButton,
     IonRefresher, IonRefresherContent, IonSpinner, IonText, LiveStatusBannerComponent, QuickActionDockComponent,
-    SleepModalComponent, FeedingModalComponent, DiaperModalComponent, EventTimeModalComponent,
+    SleepModalComponent, FeedingModalComponent, DiaperModalComponent, EventTimeModalComponent, GrowthModalComponent,
   ],
 })
 export class TrackerPage {
@@ -159,16 +160,19 @@ export class TrackerPage {
     const sleeps = this.summarySleeps();
     const daytime = this.sleepTotal(sleeps, start, observedEnd, false);
     const nighttime = this.sleepTotal(sleeps, start, observedEnd, true);
-    const events = this.storage.events().filter(event => eventTime(event) >= start && eventTime(event) < end && eventTime(event) <= observedEnd);
-    const breast = this.storage.activeTimers().breastTimer;
-    const activeFeeding = breast !== null && Date.parse(breast.startedAt) >= start &&
-      Date.parse(breast.startedAt) < end && Date.parse(breast.startedAt) <= observedEnd;
-    return {
-      daytime, nighttime,
-      feedings: events.filter(event => ['breastfeeding', 'bottle', 'solids'].includes(event.type)).length + Number(activeFeeding),
-      bottleMl: events.reduce((sum, event) => sum + (event.type === 'bottle' ? event.volumeMl : 0), 0),
-      diapers: events.filter(event => event.type === 'diaper').length,
-    };
+    let feedings = 0, bottleMl = 0, diapers = 0;
+    for (const event of this.storage.events()) {
+      const timestamp = event.type === 'diaper' ? event.startTime : feedingEnd(event);
+      if (!timestamp) continue;
+      const time = Date.parse(timestamp);
+      if (time < start || time >= end || time > observedEnd) continue;
+      if (event.type === 'diaper') diapers++;
+      else {
+        feedings++;
+        if (event.type === 'bottle') bottleMl += event.volumeMl;
+      }
+    }
+    return { daytime, nighttime, feedings, bottleMl, diapers };
   });
 
   constructor() {
@@ -248,7 +252,7 @@ export class TrackerPage {
       case 'solids': return `Прикорм · ${event.food}`;
       case 'pumping': return `Сцеживание · ${event.volumeMl} мл`;
       case 'diaper': return `Подгузник · ${{ wet: 'мокрый', dirty: 'грязный', mixed: 'мокрый и грязный' }[event.state]}`;
-      case 'growth': return 'Измерение роста';
+      case 'growth': return 'Измерение';
     }
   }
   eventDuration(event: AnyTrackerEvent): number | null {
