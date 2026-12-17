@@ -1,5 +1,12 @@
 # Deployment
 
+## Android and PWA 1.11.0 publication receipt (2026-12-17)
+
+- Source: `087863ebcc7c85bb3ff51782857f3f0e04fabfc0`, tag `v1.11.0`. Isolated checks on Node 22.23.2 passed: `npm ci`, TypeScript, production build, 177 tests in 24 files, Android browser smoke and 11 tooling tests. The 12-step Chromium update from 1.10.0 preserved the synthetic diary.
+- Android: [Actions run 50152763204](https://github.com/Chernikovmax/lulio-baby-tracker/actions/runs/50152763204) built and published [v1.11.0](https://github.com/Chernikovmax/lulio-baby-tracker/releases/tag/v1.11.0) at 20:45:28 UTC. Downloaded APK SHA-256 `3cd58955afbcab697ba98f1d1703de6afd5e94675795a82c98949997ab0ad87b` matched `SHA256SUMS` and the asset digest. Signature v2/v3 and alignment passed. Signer matched the verified 1.10.0 download; `io.ionic.starter`, versionCode `1011000`.
+- PWA: published to https://lulio.website.yandexcloud.net/ through the authorized Cloud Shell in the existing Russia-region `lulio` bucket (STANDARD, object read only). Verified the archived 1.10.0 baseline before publication. Transfer archive `lulio-pwa-v1.11.0-087863e.zip` SHA-256 `acf2893257c586b1a4d824762a484c1c4761ab3f0344e6bc8e5335da97234871`. Publisher: 40 PUTs, 25 skips, 272 GETs, `ngsw.json` last, no deletions. Independent verification matched all 65 objects for bytes, MIME and caching, plus 27 previous immutable files, root and missing-asset 404.
+- Public Chromium smoke passed all 11 steps, including offline restart. Mobile Chromium verified the chest-only entry, decimal editing, zero rejection, reload and a prior head-only record locally and on the live site. No connected Android device; physical mobile installation and in-place updates were not tested.
+
 ## Android and PWA 1.10.0 publication receipt (2026-12-17)
 
 - Published source: `8780d2da7771bc47d1f34b3476856883a6084cdb`, exact tag `v1.10.0`, package and lockfile version `1.10.0`. Includes application changes from `09e1b28` and reviewed agent configuration changes from `9196461`. Local private tool configuration was excluded. Browser snapshots were removed separately in `39c2c6f`; the published tag was not moved.
