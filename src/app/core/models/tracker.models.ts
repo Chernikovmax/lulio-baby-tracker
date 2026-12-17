@@ -1,3 +1,4 @@
+import { growthMetrics } from './growth';
 import { isSleepRoutine, type SleepRoutine } from './sleep-routine.models';
 import { isConfirmedWake, isHistoryAssertion, type ConfirmedWake, type HistoryAssertion } from './sleep-history.models';
 import { isSleepPreparation, isSleepCycleSuppression, ASSISTANT_UUID, type SleepPreparation, type SleepCycleSuppression } from './sleep-assistant.models';
@@ -66,6 +67,7 @@ export interface GrowthEvent extends BaseEvent {
   weightKg?: number;
   heightCm?: number;
   headCm?: number;
+  chestCm?: number;
 }
 export type AnyTrackerEvent = SleepEvent | BreastfeedingEvent | BottleEvent | SolidsEvent | PumpingEvent | DiaperEvent | GrowthEvent;
 export function feedingEnd(event: AnyTrackerEvent): string | null {
@@ -173,8 +175,8 @@ export function isDiaperEvent(value: unknown): value is DiaperEvent {
 }
 export function isGrowthEvent(value: unknown): value is GrowthEvent {
   return isBaseEvent(value) && value.type === 'growth' &&
-    ['weightKg', 'heightCm', 'headCm'].some(key => positive(value[key])) &&
-    ['weightKg', 'heightCm', 'headCm'].every(key => value[key] === undefined || positive(value[key]));
+    growthMetrics.some(({ key }) => value[key] !== undefined) &&
+    growthMetrics.every(({ key }) => value[key] === undefined || positive(value[key]));
 }
 export function isAnyTrackerEvent(value: unknown): value is AnyTrackerEvent {
   if (!isRecord(value)) return false;

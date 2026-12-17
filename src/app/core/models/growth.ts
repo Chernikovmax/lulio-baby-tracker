@@ -4,6 +4,7 @@ export const growthMetrics = [
   { key: 'weightKg', label: 'Вес', unit: 'г' },
   { key: 'heightCm', label: 'Рост', unit: 'см' },
   { key: 'headCm', label: 'Окружность головы', unit: 'см' },
+  { key: 'chestCm', label: 'Обхват в груди', unit: 'см' },
 ] as const;
 
 export function grams(kg: number): number {

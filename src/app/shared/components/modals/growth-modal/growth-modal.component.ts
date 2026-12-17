@@ -11,7 +11,10 @@ function fields(event: GrowthEvent | null) {
   return {
     date: event ? localDateTime(new Date(event.startTime)) : localDateTime(),
     weightGrams: event?.weightKg === undefined ? '' : String(grams(event.weightKg)),
-    heightCm: String(event?.heightCm ?? ''), headCm: String(event?.headCm ?? ''), note: event?.note ?? '',
+    heightCm: String(event?.heightCm ?? ''),
+    headCm: String(event?.headCm ?? ''),
+    chestCm: String(event?.chestCm ?? ''),
+    note: event?.note ?? '',
   };
 }
 
@@ -34,6 +37,8 @@ function fields(event: GrowthEvent | null) {
             <input id="growth-height" type="text" inputmode="decimal" [formField]="growthForm.heightCm" [readOnly]="pending()">
             <label for="growth-head">Окружность головы, см</label>
             <input id="growth-head" type="text" inputmode="decimal" [formField]="growthForm.headCm" [readOnly]="pending()">
+            <label for="growth-chest">Обхват в груди, см</label>
+            <input id="growth-chest" type="text" inputmode="decimal" [formField]="growthForm.chestCm" [readOnly]="pending()">
             <label for="growth-note">Заметка</label>
             <textarea id="growth-note" rows="2" [formField]="growthForm.note" [readOnly]="pending()"></textarea>
             @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
@@ -115,7 +120,7 @@ export class GrowthModalComponent {
       }
     }
     if (!growthMetrics.some(({ key }) => next[key] !== undefined)) {
-      this.error.set('Добавьте вес, рост или окружность головы.'); return;
+      this.error.set('Заполните хотя бы один показатель.'); return;
     }
     await this.persist(next, confirmed);
   }

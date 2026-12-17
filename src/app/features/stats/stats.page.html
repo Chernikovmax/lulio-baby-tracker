@@ -49,7 +49,7 @@
       <section aria-labelledby="growth-title">
         <div class="section-heading"><h2 id="growth-title">Рост и развитие</h2><ion-button (click)="growthEditor.set('new')">Добавить измерение</ion-button></div>
         <p class="hint">История за всё время. Прибавка сравнивается с предыдущим измерением того же показателя.</p>
-        @if (!growthHistory().length) { <p>Измерений пока нет. Добавьте вес, рост или окружность головы малыша.</p> }
+        @if (!growthHistory().length) { <p>Измерений пока нет. Укажите вес, рост, окружность головы или обхват в груди.</p> }
         <ol class="growth-history">@for (row of growthHistory(); track row.event.id) {
           <li><ion-card [button]="true" (click)="growthEditor.set(row.event)">
             <div class="section-heading"><h3>{{ row.date }}</h3><ion-text color="primary">Изменить</ion-text></div><dl>@for (measurement of row.measurements; track measurement.key) {

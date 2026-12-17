@@ -38,7 +38,7 @@ src/app/
 │   │       ├── sleep-modal/         # Sleep bottom sheet (live timer + manual entry using Signal Forms)
 │   │       ├── feeding-modal/       # Feeding bottom sheet (dual left/right timers + bottle +30/+60 mL chips)
 │   │       ├── diaper-modal/        # Diaper bottom sheet (Wet / Dirty / Mixed)
-│   │       └── growth-modal/        # Weight, length/height and head circumference entry
+│   │       └── growth-modal/        # Weight, length/height, head and chest circumference entry
 │   └── pipes/
 │       └── duration-format.pipe.ts  # Format seconds as "1 h 35 min" or "04:12"
 └── features/
@@ -136,6 +136,7 @@ export interface GrowthEvent extends BaseEvent {
   weightKg?: number;
   heightCm?: number;
   headCm?: number;
+  chestCm?: number;
 }
 
 // Also include SolidsEvent and PumpingEvent as required by Section 6.
@@ -385,7 +386,7 @@ readonly bottleForm = form(this.bottleModel, (path) => {
 - Sleep is clipped to each calendar day and overlapping intervals within each sleep category are merged. Only completed sleeps ending by the current time are included; ongoing timers are not counted. Daily sleep and feeding averages divide by the entire selected period, including today and days without records. Pumping is excluded from feeding counts.
 - Average wake windows use full positive gaps between merged completed sleeps whose next sleep begins in the selected period, including a preceding sleep outside the period. Missing sleep or wake-window history displays `—`, not an invented duration.
 - Growth history covers all dates independently of the period selector. Each row displays local date and time and opens the same editor as the diary. Parents may change the time, note or individual values and confirm deletion of the whole record. Keep at least one positive measurement; the local time cannot be in the future.
-- Enter and display weight and weight changes in whole grams. Persist kilograms without migrating or guessing corrections to existing values. Height and head circumference remain in centimetres, allowing comma or dot decimals. Preserve unchanged timestamps and values, including legacy precision.
+- Enter and display weight and weight changes in whole grams. Persist kilograms without migrating or guessing corrections to existing values. Height, head circumference and chest circumference are in centimetres, allowing comma or dot decimals. Preserve unchanged timestamps and values, including legacy precision.
 - Each metric compares with its own preceding observation by measurement time, then update time and ID. Missing values do not reset the baseline. For new, changed or moved measurements, ask once before saving any increases strictly above twice the previous value. List all affected metrics, excluding the edited record from the baseline. First measurements, decreases, exact doubling and note-only changes need no warning. Cancelling keeps the form intact. Do not overwrite or delete a record changed since opening it.
 
 ### 6.9 Implemented Leaps UI

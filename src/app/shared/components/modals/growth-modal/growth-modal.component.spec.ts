@@ -48,6 +48,21 @@ describe('Измерения малыша', () => {
     expect(storage.events()).toMatchObject([{ weightKg: 7.29, heightCm: 54.5, startTime: new Date().toISOString() }]);
   });
 
+  it('сохраняет обхват в груди отдельно и считает прибавку, пропуская записи без него', async () => {
+    const { modal, storage, page } = await setup([
+      measurement('грудь', 19, { chestCm: 39 }), measurement('голова', 20, { headCm: 36 }),
+    ]);
+    modal.model.update(value => ({ ...value, chestCm: '0' }));
+    await modal.save();
+    expect(modal.error()).toContain('Обхват в груди');
+    modal.model.update(value => ({ ...value, chestCm: '40,5' }));
+    await modal.save();
+    expect(storage.events().at(-1)).toMatchObject({ chestCm: 40.5 });
+    expect(page.growthHistory()[0].measurements).toMatchObject([
+      { label: 'Обхват в груди', value: '40,5 см', gain: '+1,5 см к предыдущему' },
+    ]);
+  });
+
   it('исправляет 7290 кг без миграции, пересчитывает прибавку и удаляет только после подтверждения', async () => {
     const wrong = measurement('ошибка', 22, { weightKg: 7290, heightCm: 52 });
     const first = measurement('первое', 19, { weightKg: 7.2 });
@@ -71,19 +86,20 @@ describe('Измерения малыша', () => {
 
   it('проверяет скачки по каждому показателю за прошлую дату, не теряя ввод при отмене', async () => {
     const history = [measurement('позже', 22, { weightKg: 8, headCm: 40 }), measurement('вес', 19, { weightKg: 3.6 }),
-      measurement('длина', 20, { heightCm: 40, headCm: 18 })];
+      measurement('длина', 20, { heightCm: 40, headCm: 18, chestCm: 20 })];
     const { modal, storage } = await setup(history);
-    modal.model.set({ date: '2026-10-21T09:00', weightGrams: '7201', heightCm: '80', headCm: '36.5', note: '' });
+    modal.model.set({ date: '2026-10-21T09:00', weightGrams: '7201', heightCm: '80', headCm: '36.5', chestCm: '40.5', note: '' });
     await modal.save();
     expect(modal.warning()).toContain('Вес');
     expect(modal.warning()).toContain('Окружность головы');
+    expect(modal.warning()).toContain('Обхват в груди');
     expect(modal.warning()).not.toContain('Рост');
     await modal.onWarningDismiss('cancel');
     expect(storage.events()).toEqual(history);
     expect(modal.model().weightGrams).toBe('7201');
     await modal.save();
     await modal.onWarningDismiss('confirm');
-    expect(storage.events().at(-1)).toMatchObject({ weightKg: 7.201, heightCm: 80, headCm: 36.5 });
+    expect(storage.events().at(-1)).toMatchObject({ weightKg: 7.201, heightCm: 80, headCm: 36.5, chestCm: 40.5 });
   });
 
   it('не предупреждает при правке заметки, уменьшении и ровно двукратном росте; разрешает убрать один показатель', async () => {
