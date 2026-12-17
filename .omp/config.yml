@@ -1,48 +1,47 @@
-
-# Oh My Pi — ChatGPT Plus
-# Optimized for OpenAI Codex OAuth
-
 modelProviderOrder:
   - openai-codex
+  - google # Ключ из GEMINI_API_KEY.
 
-# Пустой список не ограничивает модели.
-enabledModels: []
+enabledModels:
+  - openai-codex/gpt-6.3-astra
+  - openai-codex/gpt-6.2-sol
 
 modelRoles:
-  # Основная разработка, 500K контекста
-  default: openai-codex/gpt-6.1-sol:medium
+  # Основная разработка и оркестрация
+  default: openai-codex/gpt-6.3-astra:high
 
   # Быстрые и лёгкие запросы
-  smol: openai-codex/gpt-6-luna:low
+  smol: openai-codex/gpt-6.2-sol:low
 
   # Сложная отладка и рефакторинг
-  slow: openai-codex/gpt-6-astra:high
+  slow: openai-codex/gpt-6.3-astra:max
 
   # Архитектура и планирование
-  plan: openai-codex/gpt-6-astra:high
+  plan: openai-codex/gpt-6.3-astra:xhigh
 
   # Ревью решений
-  advisor: openai-codex/gpt-6-astra:high
+  advisor: openai-codex/gpt-6.3-astra:xhigh
+  review: openai-codex/gpt-6.3-astra:xhigh
 
   # Анализ изображений и UI
-  vision: openai-codex/gpt-6.1-sol:medium
-  designer: openai-codex/gpt-6.1-sol:high
+  vision: openai-codex/gpt-6.3-astra:medium
+  designer: openai-codex/gpt-6.3-astra:high
 
-  # Субагенты
-  task: openai-codex/gpt-6-luna:medium
+  # Субагенты — баланс качества и расхода лимитов
+  task: openai-codex/gpt-6.2-sol:medium
+  mailer: openai-codex/gpt-6.2-sol:medium
 
-  # Вспомогательные операции
-  commit: openai-codex/gpt-6-luna:low
-  title: openai-codex/gpt-6-luna:low
-  tiny: openai-codex/gpt-6-luna:low
-  memory: openai-codex/gpt-6-luna:low
+  # Вспомогательные операции — низкий уровень рассуждений
+  commit: openai-codex/gpt-6.2-sol:low
+  title: openai-codex/gpt-6.2-sol:low
+  tiny: openai-codex/gpt-6.2-sol:low
+  memory: openai-codex/gpt-6.2-sol:low
 
 cycleOrder:
   - smol
   - default
   - slow
 
-# Резервные модели при ошибках
 retry:
   enabled: true
   modelFallback: true
@@ -50,49 +49,33 @@ retry:
 
   fallbackChains:
     default:
-      - openai-codex/gpt-6-sol:medium
-      - openai-codex/gpt-5.6-sol:medium
-      - openai-codex/gpt-6-luna:high
-
+      - openai-codex/gpt-6.2-sol:medium
     smol:
-      - openai-codex/gpt-5.6-luna:low
-      - openai-codex/gpt-5.6-terra:low
-
+      - openai-codex/gpt-6.3-astra:low
     slow:
-      - openai-codex/gpt-6.1-sol:high
-      - openai-codex/gpt-6-sol:high
-
+      - openai-codex/gpt-6.2-sol:high
     plan:
-      - openai-codex/gpt-6.1-sol:high
-      - openai-codex/gpt-6-sol:high
-
+      - openai-codex/gpt-6.2-sol:high
     advisor:
-      - openai-codex/gpt-6.1-sol:high
-      - openai-codex/gpt-6-sol:medium
-
-    task:
-      - openai-codex/gpt-5.6-luna:medium
-      - openai-codex/gpt-6-sol:low
-
+      - openai-codex/gpt-6.2-sol:high
+    review: [openai-codex/gpt-6.2-sol:high]
     vision:
-      - openai-codex/gpt-6-sol:medium
-
+      - openai-codex/gpt-6.2-sol:medium
     designer:
-      - openai-codex/gpt-6-astra:high
-
+      - openai-codex/gpt-6.2-sol:high
+    task:
+      - openai-codex/gpt-6.3-astra:medium
+    mailer: [openai-codex/gpt-6.3-astra:medium]
     commit:
-      - openai-codex/gpt-5.6-luna:low
-
+      - openai-codex/gpt-6.3-astra:low
     title:
-      - openai-codex/gpt-5.6-luna:low
-
+      - openai-codex/gpt-6.3-astra:low
     tiny:
-      - openai-codex/gpt-5.6-luna:low
-
+      - openai-codex/gpt-6.3-astra:low
     memory:
-      - openai-codex/gpt-5.6-luna:low
+      - openai-codex/gpt-6.3-astra:low
 
-# Встроенный Codex Code Mode для GPT-5.6
+# Встроенный Codex Code Mode
 providers:
   openai-codex:
     codeMode: auto
