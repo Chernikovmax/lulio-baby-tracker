@@ -361,7 +361,7 @@ export async function runSmoke({ origin, evidence, stepTimeout = DEFAULT_STEP_MS
       await context.setOffline(true);
       const response = await page.reload({ waitUntil: 'domcontentloaded' });
       assert(response?.ok() && response.fromServiceWorker(), 'Offline reload must load the app document from its service worker');
-      await page.getByRole('button', { name: 'Продолжить сон', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Продолжить', exact: true }).waitFor();
       assert(await readDiary() === state.diarySnapshot, 'Serialized diary changed across offline reload');
       return { offlineReload: true, pausedTimerRestored: true, documentFromServiceWorker: true };
     });
