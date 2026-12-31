@@ -19,10 +19,9 @@ import { androidPreparationSupported, preparationNative } from './preparation-re
 import { fenceWebReminderDiary } from './web-reminder-ledger';
 import { ANDROID_FAMILY_JOB } from './android-family-sync';
 
-interface StoredData extends TrackerData {
-  sync?: SyncDocument;
-  supabase?: SupabaseCheckpoint;
-}
+import { compareProjection, initialDiary, quiet, sameSource, translate, validateTransfer, type Source, type StoredData, type Transfer } from './yandex-transition';
+import { cycleMap, ensure, same, type Snapshot } from './yandex-transport';
+import { YandexVault } from './yandex-vault';
 
 const STORAGE_KEY = 'baby-tracker.v1';
 const EMPTY_DATA: TrackerData = {
@@ -33,6 +32,7 @@ const EMPTY_DATA: TrackerData = {
 @Service()
 export class StorageService {
   // Один снимок: завершение таймера и добавление события сохраняются атомарно.
+  private readonly vault = inject(YandexVault);
   private readonly device = crypto.randomUUID();
   private readonly nightPeriod = inject(NightPeriodService);
   private readonly web = Capacitor.getPlatform() === 'web';
@@ -52,7 +52,9 @@ export class StorageService {
       !('sync' in parsed) || (parsed.sync as SyncDocument).scope !== parsed.supabase.scope)) {
       throw new Error('Повреждён курсор синхронизации.');
     }
-    if (!migrate) return parsed as StoredData;
+    validateTransfer(parsed as StoredData);
+    // Never seed defaults or upgrade registers behind a migration fence.
+    if (!migrate || 'transfer' in parsed) return parsed as StoredData;
     const migrated: StoredData = { ...parsed, sleepRoutine: parsed.sleepRoutine ?? null,
       confirmedWakes: parsed.confirmedWakes ?? [], historyAssertions: parsed.historyAssertions ?? [],
       sleepPreparations: parsed.sleepPreparations ?? [], sleepCycleSuppressions: parsed.sleepCycleSuppressions ?? [] };
@@ -96,6 +98,8 @@ export class StorageService {
   /** Device fence changes also reconcile after failed diary persistence. */
   readonly reminderGeneration = signal(0);
   readonly syncDocument = computed(() => this.dataResource.hasValue() ? this.dataResource.value().sync ?? null : null);
+  readonly transfer = computed(() => this.dataResource.hasValue() ? this.dataResource.value().transfer ?? null : null);
+  readonly yandexCheckpoint = computed(() => this.dataResource.hasValue() ? this.dataResource.value().yandex ?? null : null);
   readonly supabaseCheckpoint = computed(() => this.dataResource.hasValue() ? this.dataResource.value().supabase ?? null : null);
 
   constructor() {
@@ -149,12 +153,17 @@ export class StorageService {
   /** Последовательная read–modify–write транзакция; при ошибке записи состояние не меняется. */
   update(transform: (data: TrackerData) => TrackerData): Promise<void> {
     return this.commit(data => {
+      if (data.transfer && ['paused', 'compared', 'reversed'].includes(data.transfer.phase)) {
+        throw new Error('Идёт сверка. Ввод приостановлен до решения оператора.');
+      }
       const next = reconcileSleepPreparations(transform(data), data.sync?.scope ?? 'local');
       if (!data.sync) return next;
       const entries = { ...data.sync.entries };
-      const pending = data.supabase ? { ...data.supabase.pending } : null;
+      const checkpoint = data.yandex ?? data.supabase;
+      const pending = checkpoint ? { ...checkpoint.pending } : null;
       let revision = Date.now();
       for (const entry of Object.values(entries)) revision = Math.max(revision, entry.revision + 1);
+      if (data.transfer && !Number.isSafeInteger(revision)) throw new Error('Исчерпан диапазон версий дневника. Нужна сверка.');
       const previous = new Map(data.events.map(event => [event.id, event]));
       const current = new Map(next.events.map(event => [event.id, event]));
       for (const id of new Set([...previous.keys(), ...current.keys()])) {
@@ -186,6 +195,8 @@ export class StorageService {
         if (pending) pending['sleepRoutine'] = entries['sleepRoutine'];
       }
       return { ...next, sync: { scope: data.sync.scope, entries },
+        ...(data.transfer ? { transfer: data.transfer } : {}),
+        ...(data.yandex && pending ? { yandex: { ...data.yandex, pending } } : {}),
         ...(data.supabase && pending ? { supabase: { ...data.supabase, pending } } : {}) };
     });
   }
@@ -200,6 +211,22 @@ export class StorageService {
         if (this.shared && previousSnapshot !== JSON.stringify(this.dataResource.value())) this.dataResource.value.set(current);
         const next = transform(structuredClone(current));
         if (!isTrackerData(next)) throw new Error('Невозможно сохранить некорректные данные.');
+        if (current.yandex && next.yandex && next.transfer && next.sync && current.sync) {
+          const changes: Record<string, SyncEntry> = {};
+          for (const [key, entry] of Object.entries(next.sync.entries)) {
+            const old = current.sync.entries[key];
+            if (!old || old.revision !== entry.revision || old.device !== entry.device) changes[key] = entry;
+          }
+          if (Object.keys(changes).length) {
+            next.transfer.cycles = await cycleMap(changes, next.sync.scope, next.transfer.cycles);
+            // Write ahead, then publish the new head with the diary. An interrupted
+            // commit may leave an orphan, never a reference to an unwritten record.
+            const head = crypto.randomUUID();
+            await this.vault.save(head, { previous: next.transfer.history, scope: next.sync.scope, changes });
+            next.transfer.history = head;
+          }
+        }
+        validateTransfer(next);
         const snapshot = JSON.stringify(next);
         if (snapshot === previousSnapshot) return;
         if (!this.background && androidPreparationSupported()) {
@@ -217,8 +244,90 @@ export class StorageService {
     return operation;
   }
 
+  async reminderScope(anchor: string, scope: string): Promise<string> {
+    const t = this.transfer();
+    if (!t?.scope || t.phase === 'paused') return scope;
+    // A consumed reminder remains consumed across both scope changes.
+    const original = (await this.vault.load<Source>(t.id)).journal;
+    return original?.entries[anchor.replace(/^sleep:/, 'event:')] ? original.scope : t.scope;
+  }
+
+  beginTransfer(transfer: Transfer, source: Source): Promise<void> {
+    return this.commit(data => {
+      ensure(!data.transfer && sameSource(source, data), 'source');
+      initialDiary(data);
+      return { ...data, transfer };
+    });
+  }
+
+  changeTransfer(expected: Transfer, patch: Partial<Transfer>): Promise<void> {
+    return this.commit(data => {
+      ensure(data.transfer?.id === expected.id && data.transfer.phase === expected.phase && data.transfer.epoch === expected.epoch, 'stale');
+      return { ...data, transfer: { ...data.transfer, ...patch } };
+    });
+  }
+
+  compareTransfer(expected: Transfer, source: Source, remote: Snapshot, cycles: Record<string, string>,
+    phase: 'compared' | 'active' | 'reversed' | 'returned', reverse?: SyncResponse): Promise<void> {
+    return this.commit(data => {
+      ensure(same(data.transfer, expected) && expected.scope === remote.scope, 'stale');
+      // A replacement session may resume the SAME family with an intact outbox.
+      // Never use this exception for first activation or rollback.
+      if (expected.phase === 'stopped' && phase === 'active' && data.yandex && data.sync) {
+        ensure(remote.version >= data.yandex.version, 'cursor');
+        const overlay = { ...remote.entries };
+        for (const [key, entry] of Object.entries(data.yandex.pending)) {
+          const other = overlay[key];
+          ensure(!other || same(entry, other) || newerEntry(entry, other) === entry, 'conflict');
+          overlay[key] = entry;
+        }
+        ensure(same(data.sync.entries, overlay), 'mismatch');
+        return { ...data, transfer: { ...expected, phase, epoch: remote.epoch, reason: undefined, budgetEpoch: undefined, retryAt: undefined } };
+      }
+      quiet(data, data.yandex ?? data.supabase);
+      if (expected.phase === 'paused') {
+        initialDiary(data);
+        ensure(sameSource(source, data), 'source');
+      }
+      if (data.yandex) ensure(remote.version >= data.yandex.version, 'cursor');
+      const original = data.sync;
+      const target = original ? translate(original, remote.scope, cycles) : { scope: remote.scope, entries: {} };
+      ensure(same(remote.entries, target.entries), 'mismatch');
+      if (original) ensure(same(translate(target, original.scope, cycles), original), 'mismatch');
+      if (reverse) {
+        ensure(source.journal && same(reverse.entries, translate(target, source.journal.scope, cycles).entries), 'mismatch');
+      }
+      const returning = phase === 'returned';
+      const journal = returning ? translate(target, source.journal!.scope, cycles) : target;
+      const draft = this.mergeEntries({ ...data, sync: journal, supabase: undefined }, { scope: journal.scope, entries: {} });
+      ensure(!Object.keys(draft.reconciled).length, 'mismatch');
+      compareProjection(data, draft.snapshot, journal.scope);
+      return { ...draft.snapshot,
+        transfer: { ...expected, phase, cycles, reason: undefined, retryAt: undefined, epoch: phase === 'active' ? remote.epoch : null },
+        supabase: returning ? { scope: journal.scope, version: reverse!.version, pending: {} } : undefined,
+        yandex: returning ? undefined : { scope: remote.scope, version: remote.version, pending: {} } };
+    });
+  }
+
+  mergeYandex(expected: Transfer, sent: SupabaseCheckpoint, remote: Snapshot, cycles: Record<string, string>): Promise<void> {
+    return this.commit(data => {
+      const t = data.transfer;
+      ensure(t && t.id === expected.id && t.phase === 'active' && t.epoch === expected.epoch && t.endpoint === expected.endpoint &&
+        remote.epoch === t.epoch && remote.mode === 'writable' && t.scope === remote.scope && sent.scope === t.scope &&
+        data.sync?.scope === t.scope && data.yandex?.version === sent.version && remote.version >= sent.version, 'stale');
+      const pending = { ...data.yandex.pending };
+      for (const [key, entry] of Object.entries(sent.pending)) {
+        if (pending[key]?.revision === entry.revision && pending[key]?.device === entry.device) delete pending[key];
+      }
+      const merged = this.mergeEntries(data, remote);
+      return { ...merged.snapshot, transfer: { ...t, cycles: { ...t.cycles, ...cycles }, retryAt: undefined },
+        yandex: { scope: t.scope, version: remote.version, pending: { ...pending, ...merged.reconciled } } };
+    });
+  }
+
   configureSync(scope: string): Promise<void> {
     return this.commit(data => {
+      if (data.transfer) throw new Error('Смена семьи во время перехода запрещена.');
       if (data.sync?.scope === scope) return data;
       const entries: Record<string, SyncEntry> = {};
       // Existing data seeds a new family but must not overwrite that family's newer changes.
@@ -237,7 +346,7 @@ export class StorageService {
 
   configureSupabaseSync(scope: string): Promise<void> {
     return this.configureSync(scope).then(() => this.commit(data => {
-      if (data.sync?.scope !== scope || data.supabase?.scope === scope) return data;
+      if (data.transfer || data.sync?.scope !== scope || data.supabase?.scope === scope) return data;
       // Existing installations publish their journal once; subsequent exchanges use only the outbox.
       return { ...data, supabase: { scope, version: 0, pending: { ...data.sync.entries } } };
     }));
@@ -248,6 +357,7 @@ export class StorageService {
       return Promise.reject(new Error('Неверный ответ синхронизации.'));
     }
     return this.commit(data => {
+      if (data.transfer && data.transfer.phase !== 'returned') return data;
       if (data.sync?.scope !== scope || data.supabase?.scope !== scope || data.supabase.version !== sinceVersion) return data;
       const pending = { ...data.supabase.pending };
       for (const [key, entry] of Object.entries(sent)) {
@@ -263,7 +373,7 @@ export class StorageService {
   mergeSync(remote: SyncDocument): Promise<void> {
     if (!isSyncDocument(remote)) return Promise.reject(new Error('Неверный формат семейных данных.'));
     return this.commit(data => {
-      if (data.sync?.scope !== remote.scope) return data;
+      if (data.transfer || data.sync?.scope !== remote.scope) return data;
       return this.mergeEntries(data, remote).snapshot;
     });
   }
@@ -271,7 +381,11 @@ export class StorageService {
   private mergeEntries(data: StoredData, remote: SyncDocument): { snapshot: StoredData; reconciled: Record<string, SyncEntry> } {
     const entries = { ...data.sync!.entries };
     for (const [key, entry] of Object.entries(remote.entries)) {
-      entries[key] = entries[key] ? newerEntry(entries[key], entry) : entry;
+      const local = entries[key];
+      if (data.transfer && local && local.revision === entry.revision && local.device === entry.device) {
+        ensure(same(local.value, entry.value), 'conflict');
+      }
+      entries[key] = local ? newerEntry(local, entry) : entry;
     }
     const events: AnyTrackerEvent[] = [];
     for (const [key, entry] of Object.entries(entries)) {
@@ -292,7 +406,7 @@ export class StorageService {
       .map(([, entry]) => entry.value as SleepCycleSuppression);
     // A late timer value cannot resurrect a sleep already completed/deleted in this journal.
     const terminal = activeTimers.sleepTimer?.id ? entries[`event:${activeTimers.sleepTimer.id}`] : undefined;
-    if (terminal && newerEntry(terminal, entries['sleepTimer']) === terminal) activeTimers.sleepTimer = null;
+    if (terminal && (data.transfer || newerEntry(terminal, entries['sleepTimer']) === terminal)) activeTimers.sleepTimer = null;
     const next = reconcileSleepPreparations({ ...data, events, activeTimers, sleepRoutine, confirmedWakes, historyAssertions,
       sleepPreparations, sleepCycleSuppressions }, remote.scope);
     // Invalidation is a durable lifecycle transition, not a temporary display filter.
@@ -303,6 +417,7 @@ export class StorageService {
     for (const prep of next.sleepPreparations ?? []) {
       const key = `preparation:${prep.id}`;
       if (JSON.stringify(entries[key]?.value) !== JSON.stringify(prep)) {
+        if (data.transfer) ensure(Number.isSafeInteger(revision), 'exhausted');
         entries[key] = reconciled[key] = { revision, device: this.device, value: prep };
       }
     }
@@ -365,7 +480,7 @@ export class StorageService {
   async beginSleepPreparation(plan: SleepForecast): Promise<void> {
     if (!plan.anchor) throw new Error('Уточните пробуждение.');
     const generation = this.importGeneration();
-    const id = await sleepCycleId(plan.scope, plan.anchor.id);
+    const id = this.transfer()?.cycles[plan.anchor.id] ?? await sleepCycleId(plan.scope, plan.anchor.id);
     await this.update(data => {
       const fresh = calculateSleepForecast({ ...data, scope: this.syncDocument()?.scope ?? 'local',
         journal: this.syncDocument(), importGeneration: this.importGeneration() }, Date.now());
@@ -407,7 +522,7 @@ export class StorageService {
 
   async suppressSleepCycle(plan: SleepForecast): Promise<void> {
     if (!plan.anchor) throw new Error('Нет подтверждённого цикла.');
-    const generation = this.importGeneration(), id = await sleepCycleId(plan.scope, plan.anchor.id);
+    const generation = this.importGeneration(), id = this.transfer()?.cycles[plan.anchor.id] ?? await sleepCycleId(plan.scope, plan.anchor.id);
     await this.update(data => {
       const fresh = calculateSleepForecast({ ...data, scope: this.syncDocument()?.scope ?? 'local', importGeneration: this.importGeneration() }, Date.now());
       if (generation !== this.importGeneration() || fresh.scope !== plan.scope || fresh.anchor?.id !== plan.anchor!.id ||
@@ -441,6 +556,9 @@ export class StorageService {
       sleepPreparations: (parsed.sleepPreparations ?? []).map(prep => prep.state === 'preparing'
         ? { ...prep, state: 'cancelled' as const, sleepEventId: null, completedAt: null } : prep),
       sleepCycleSuppressions: parsed.sleepCycleSuppressions ?? [] });
-    return this.update(() => replacement).then(() => { this.importGeneration.update(value => value + 1); });
+    return this.update(data => {
+      if ('transfer' in data) throw new Error('Импорт недоступен в переходном режиме.');
+      return replacement;
+    }).then(() => { this.importGeneration.update(value => value + 1); });
   }
 }

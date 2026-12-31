@@ -1,0 +1,35 @@
+-- Run as the schema operator, never as the function identity.
+CREATE TABLE SyncAccess (
+  id Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE SyncState (
+  id Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE SyncHeads (
+  id Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE SyncEntries (
+  family Utf8 NOT NULL,
+  register_key Utf8 NOT NULL,
+  changed Int64 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_change GLOBAL ON (family, changed, register_key),
+  PRIMARY KEY (family, register_key)
+);
+
+-- A fixed number of slots per device. TTL is housekeeping, not authorization.
+CREATE TABLE SyncParts (
+  id Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  expires Uint64 NOT NULL,
+  PRIMARY KEY (id)
+) WITH (TTL = Interval("PT1H") ON expires AS MILLISECONDS);

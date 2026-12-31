@@ -11,7 +11,8 @@ export async function reconcilePreparationReminder(storage: StorageService, fore
   native: Pick<TimerNotificationPlugin, 'preparationStatus' | 'preparationReconcile'>): Promise<PreparationStatus> {
   const status = await native.preparationStatus();
   const anchor = forecast.anchor;
-  const key = anchor ? JSON.stringify([forecast.scope, anchor.id, status.device]) : null;
+  const scope = anchor ? await storage.reminderScope(anchor.id, forecast.scope) : forecast.scope;
+  const key = anchor ? JSON.stringify([scope, anchor.id, status.device]) : null;
   const suppressed = !!anchor && storage.sleepCycleSuppressions().some(item => item.scope === forecast.scope && item.anchorId === anchor.id);
   const preparing = !!anchor && storage.sleepPreparations().some(item => item.scope === forecast.scope && item.anchorId === anchor.id && item.state !== 'cancelled');
   let plan: PreparationPlan | null = null;
@@ -20,7 +21,7 @@ export async function reconcilePreparationReminder(storage: StorageService, fore
     // Persist an opaque revision, not the forecast's raw diary/profile input tuple.
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(forecast.inputVersion)));
     const revision = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
-    plan = { key, scope: forecast.scope, cycle: anchor.id, revision,
+    plan = { key, scope, cycle: anchor.id, revision,
       due, expiry: Math.min(due + 600_000, Date.parse(forecast.predictedSleepAt), forecast.applicableUntil ? Date.parse(forecast.applicableUntil) : Infinity) };
   }
   return native.preparationReconcile({ generation: status.generation, plan, blockedKey: suppressed || preparing ? key : null });

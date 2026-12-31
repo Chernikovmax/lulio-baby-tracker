@@ -173,7 +173,14 @@
     <details class="category" name="settings-category">
       <summary>Семейная синхронизация</summary>
       <section aria-labelledby="sync-title">
-        <h2 id="sync-title">Supabase · автоматический обмен</h2>
+        @let transfer = storage.transfer();
+        <h2 id="sync-title">Семейный обмен</h2>
+        <p class="hint" role="status">Не отправлено записей: {{ sync.pending() }}. Без сети дневник хранится на устройстве.</p>
+        @if (sync.status()) { <p class="hint" role="status">{{ sync.status() }}</p> }
+        @if (sync.error()) { <p class="error" role="alert">{{ sync.error() }}</p> }
+        @if (syncError()) { <p class="error" role="alert">{{ syncError() }}</p> }
+        @if (!transfer) {
+        <h3>Supabase · автоматический обмен</h3>
         <p class="hint">Синхронизация необязательна: дневник работает без интернета. Выполните миграцию базы Supabase и включите анонимный вход. Укажите адрес проекта, публичный анонимный ключ и одинаковый случайный UUID v4 семьи на обоих устройствах. Не используйте ключ с правами администратора. Идентификатор семьи — секрет приглашения: передавайте его только доверенному человеку.</p>
         <form (submit)="$event.preventDefault(); saveSync()" novalidate>
           <label class="checkbox-row"><input type="checkbox" [formField]="syncForm.enabled">Включить автоматическую синхронизацию Supabase</label>
@@ -184,12 +191,93 @@
           <input id="family-id" [formField]="syncForm.familyId" autocomplete="off" aria-describedby="family-hint defaults-hint" placeholder="UUID v4">
           <ion-button type="button" fill="outline" [disabled]="syncSaving()" (click)="createFamilyId()">Создать идентификатор семьи</ion-button>
           <p id="defaults-hint" class="hint">Пустые поля используют значения по умолчанию приложения.</p>
-          @if (sync.status()) { <p class="hint" role="status">{{ sync.status() }}</p> }
-          @if (sync.error()) { <p class="error" role="alert">{{ sync.error() }}</p> }
-          @if (syncError()) { <p class="error" role="alert">{{ syncError() }}</p> }
           @if (syncMessage()) { <p class="success" role="status">{{ syncMessage() }}</p> }
           <ion-button type="submit" expand="block" [disabled]="syncSaving() || sync.isLoading()">{{ syncSaving() ? 'Сохраняем…' : 'Сохранить настройки синхронизации' }}</ion-button>
         </form>
+        }
+        @if (pwa.web && ((!transfer && sync.config().enabled) || (transfer?.phase === 'paused' && !transfer?.reason))) {
+          <details>
+            <summary>Закрытый снимок Supabase для переноса</summary>
+            <p class="hint">Это не резервная копия и не переключение сервера. Два чтения без отправки правок. Файл содержит дневник и секретный идентификатор семьи. Храните его только в зашифрованной папке без облачной синхронизации. Никому не отправляйте.</p>
+            <label class="checkbox-row"><input type="checkbox" [formField]="sourceForm.confirmed">Ввод остановлен, очереди всех устройств пусты, запись и вступление в семью закрыты на сервере. Место сохранения защищено.</label>
+            <ion-button type="button" expand="block" fill="outline" [disabled]="!sourceConsent().confirmed || syncSaving() || !!sync.pending() || sync.isLoading()" (click)="exportSource()">Сверить и скачать снимок Supabase</ion-button>
+            <p role="status">{{ sourceMessage() }}</p>
+          </details>
+        }
+        @if (transfer?.phase === 'returned') {
+          <p class="success">Возврат проверен. Включён только Supabase. Архив перехода сохранён.</p>
+        } @else {
+          <h3>Yandex Cloud · испытание</h3>
+          <p class="hint">Только для вымышленной семьи. Основная база не подтверждает независимую копию. Не удаляйте приложение и его данные.</p>
+          @if (!transfer && !endpoints.length) {
+            <p class="hint">В этой сборке нет утверждённого тестового адреса. Переход недоступен.</p>
+          } @else {
+            <form (submit)="$event.preventDefault()" autocomplete="off">
+              @if (transfer) {
+                <p class="hint">{{ transfer.endpoint }}</p>
+                <div role="status">
+                  @switch (transfer.phase) {
+                    @case ('paused') { Переход не завершён. Ввод и автоматический обмен остановлены. {{ transfer.scope ? 'Устройство подключено. Выполните сверку.' : 'Нужно приглашение оператора.' }} }
+                    @case ('compared') { Журналы совпали. Ввод и отправка приостановлены до разрешения записи. }
+                    @case ('active') { Включена только тестовая семья Yandex Cloud. Новые записи сохраняются и без сети. }
+                    @case ('stopped') { Обмен остановлен. Новые правки остаются на устройстве. }
+                    @case ('reversed') { Обратная сверка пройдена. До подтверждения оператора ввод и обмен остановлены. }
+                  }
+                </div>
+                @if (transfer.reason && !sync.error()) { <p role="alert" class="error">{{ failureMessage(transfer.reason) }}</p> }
+              } @else {
+                <label for="test-endpoint">Утверждённый адрес испытаний</label>
+                <select id="test-endpoint" [formField]="transferForm.endpoint">
+                  @for (url of endpoints; track url) { <option [value]="url">{{ url }}</option> }
+                </select>
+                <p class="hint">Завершите таймеры и подготовку. Дождитесь пустой очереди. После паузы ввод будет заблокирован до сверки.</p>
+              }
+              @if (transfer?.phase === 'active') {
+                <ion-button type="button" [disabled]="syncSaving()" (click)="changeTransfer('stop')">Остановить обмен</ion-button>
+              } @else {
+                <label class="checkbox-row"><input type="checkbox" [formField]="transferForm.synthetic">Использую только вымышленные данные</label>
+                <label class="checkbox-row"><input type="checkbox" [formField]="transferForm.confirmed">
+                  @if (transfer?.reason === 'budget-paused') { Оператор проверил бюджет и разрешил возобновить сверку }
+                  @else if (transfer?.phase === 'reversed') { Оператор закрыл запись в Yandex Cloud, сверил оба устройства и разрешил возврат в Supabase }
+                  @else { Оператор подтвердил остановку прежней записи и разрешил выбранное действие }
+                </label>
+                @let blocked = syncSaving() || !transferModel().confirmed || !transferModel().synthetic;
+                @if (transfer?.reason === 'budget-paused') {
+                  <p class="hint">Смена месяца не возобновит обмен. Эта кнопка разрешит только ручную проверку, без отправки очереди.</p>
+                  <ion-button type="button" [disabled]="blocked" (click)="changeTransfer('resume')">Разрешить ручную проверку</ion-button>
+                } @else if (!transfer) {
+                  <ion-button type="button" [disabled]="blocked || !!sync.pending()" (click)="changeTransfer('pause')">Приостановить обмен для сверки</ion-button>
+                } @else {
+                  @if (transfer.phase === 'paused' || transfer.phase === 'stopped') {
+                    <label for="test-invite">Одноразовое приглашение для этой установки</label>
+                    <input id="test-invite" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" [formField]="transferForm.invitation">
+                    <ion-button type="button" [disabled]="blocked || !transferModel().invitation" (click)="changeTransfer('invite')">Активировать приглашение</ion-button>
+                  }
+                  @if (transfer.scope && transfer.phase !== 'reversed' && !transfer.budgetEpoch) {
+                    <ion-button type="button" fill="outline" [disabled]="syncSaving()" (click)="changeTransfer('compare')">Сверить без отправки</ion-button>
+                  }
+                  @if (transfer.phase === 'compared' || transfer.phase === 'stopped') {
+                    @if (transfer.budgetEpoch) { <p class="hint">После бюджетной паузы нужно новое поколение записи. Сначала проверим журнал без отправки очереди.</p> }
+                    <label for="test-epoch">Поколение записи от оператора (UUID)</label>
+                    <input id="test-epoch" autocomplete="off" autocapitalize="none" spellcheck="false" [formField]="transferForm.epoch">
+                    <ion-button type="button" [disabled]="blocked || !transferModel().epoch" (click)="changeTransfer('enable')">Разрешить тестовый обмен</ion-button>
+                    @if (!transfer.budgetEpoch) {
+                    <p class="hint">Для возврата оператор должен остановить запись в Yandex Cloud и проверить обратный перенос. При расхождении или непустой очереди возврат запрещён.</p>
+                    <ion-button type="button" fill="outline" [disabled]="blocked || !!sync.pending()" (click)="changeTransfer('reverse')">Проверить возврат в Supabase</ion-button>
+                    }
+                  }
+                  @if (transfer.phase === 'reversed') {
+                    <ion-button type="button" [disabled]="blocked" (click)="changeTransfer('return')">Повторно сверить и вернуть Supabase</ion-button>
+                  }
+                  @if (transfer.scope) {
+                    <p class="hint">Удаление сеанса на устройстве не отзывает доступ на сервере. Для замены попросите оператора отозвать место и выдать новое приглашение.</p>
+                    <ion-button type="button" fill="outline" [disabled]="syncSaving()" (click)="changeTransfer('forget')">Удалить местный сеанс</ion-button>
+                  }
+                }
+              }
+            </form>
+          }
+        }
       </section>
     </details>
 

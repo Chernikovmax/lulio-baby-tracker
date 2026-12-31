@@ -187,9 +187,13 @@ export class TrackerPage {
     this.refreshMessage.set('Отправляем и получаем изменения…');
     try {
       await this.sync.ready();
-      if (this.sync.config().enabled) {
+      if (this.storage.transfer()?.reason === 'budget-paused') {
+        this.refreshMessage.set('Обмен приостановлен по бюджету. Правки сохранены на устройстве.');
+      } else if (this.sync.enabled()) {
         await this.sync.synchronizeNow();
-        this.refreshMessage.set('Дневник обновлён: локальные изменения отправлены, доступные семейные изменения получены.');
+        this.refreshMessage.set(this.sync.phase() === 'active'
+          ? `Обмен с основной базой завершён. В очереди: ${this.sync.pending()}. Независимая копия не подтверждена.`
+          : 'Дневник обновлён: локальные изменения отправлены, доступные семейные изменения получены.');
       } else {
         this.refreshMessage.set('Синхронизация выключена. Подключите семейный обмен в профиле.');
       }

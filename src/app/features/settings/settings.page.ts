@@ -9,6 +9,8 @@ import { isIsoDate, isTrackerBackup } from '../../core/models/tracker.models';
 import { BOTTLE_CONTENT_OPTIONS, BottlePreferencesService } from '../../core/services/bottle-preferences.service';
 import { StorageService } from '../../core/services/storage.service';
 import { NightPeriodService } from '../../core/services/night-period.service';
+import { YANDEX_TEST_ENDPOINTS } from '../../core/services/yandex-endpoints';
+import { failureMessage, type TransferAction } from '../../core/services/yandex-sync.service';
 import { SyncService } from '../../core/services/sync.service';
 import { TimerNotificationService } from '../../core/services/timer-notification.service';
 import { PwaService } from '../../core/services/pwa.service';
@@ -65,6 +67,12 @@ export class SettingsPage {
     required(path.name); required(path.birthDate); required(path.dueDate);
     disabled(path, () => this.saving() || this.loading());
   });
+  readonly endpoints = YANDEX_TEST_ENDPOINTS;
+  readonly transferModel = signal({ endpoint: this.endpoints[0] ?? '', invitation: '', epoch: '', synthetic: false, confirmed: false });
+  readonly transferForm = form(this.transferModel, path => {
+    disabled(path, { when: () => this.syncSaving() || this.sync.isLoading() });
+  });
+  readonly failureMessage = failureMessage;
   readonly syncModel = signal({ enabled: false, url: '', anonKey: '', familyId: '' });
   readonly syncForm = form(this.syncModel, path => {
     disabled(path, () => this.syncSaving() || this.sync.isLoading());
@@ -74,6 +82,9 @@ export class SettingsPage {
   readonly syncSaving = signal(false);
   readonly importing = signal(false);
   readonly exportBusy = signal(false);
+  readonly sourceConsent = signal({ confirmed: false });
+  readonly sourceForm = form(this.sourceConsent);
+  readonly sourceMessage = signal('');
   readonly profileMessage = signal('');
   readonly profileError = signal('');
   readonly backupMessage = signal('');
@@ -169,6 +180,27 @@ export class SettingsPage {
     } finally { this.saving.set(false); }
   }
 
+  private downloadJson(name: string, json: string): void {
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    try {
+      const link = document.createElement('a');
+      link.href = url; link.download = name; link.click();
+    } finally { setTimeout(() => URL.revokeObjectURL(url), 0); }
+  }
+
+  async exportSource(): Promise<void> {
+    if (!this.pwa.web || !this.sourceConsent().confirmed || this.syncSaving() || this.sync.pending()) return;
+    this.sourceConsent.set({ confirmed: false });
+    this.sourceMessage.set(''); this.syncSaving.set(true);
+    try {
+      const json = await this.sync.exportMigrationSource();
+      this.downloadJson('lulio-source.json', json);
+      this.sourceMessage.set('Снимки совпали. Проверьте сохранение файла в защищённой папке.');
+    } catch {
+      this.sourceMessage.set('Снимок не получен. Проверьте сеанс, очередь, таймеры и совпадение журнала с сервером. Переносить данные нельзя.');
+    } finally { this.syncSaving.set(false); }
+  }
+
   async exportBackup(): Promise<void> {
     if (this.exportBusy()) return;
     this.backupError.set(''); this.backupMessage.set(''); this.exportBusy.set(true);
@@ -185,10 +217,7 @@ export class SettingsPage {
         }
         return;
       }
-      const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-      const link = document.createElement('a');
-      link.href = url; link.download = name; link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
+      this.downloadJson(name, json);
       this.backupMessage.set('Резервная копия сохранена.');
     } catch {
       this.backupError.set('Не удалось подготовить резервную копию.');
@@ -237,6 +266,21 @@ export class SettingsPage {
     } catch {
       this.backupError.set('Не удалось восстановить резервную копию. Текущие данные сохранены.');
     } finally { this.importing.set(false); }
+  }
+
+  async changeTransfer(action: TransferAction): Promise<void> {
+    if (this.syncSaving()) return;
+    this.syncSaving.set(true);
+    this.syncError.set(''); this.syncMessage.set('');
+    const input = this.transferModel();
+    this.transferModel.set({ ...input, invitation: '', confirmed: false, epoch: '' });
+    try {
+      await this.sync.transition(action, input);
+      this.syncModel.set({ ...this.sync.config() });
+    } catch {
+      // Only SyncService publishes sanitized errors; never render a request or a token.
+      if (!this.sync.error()) this.syncError.set('Не удалось изменить режим обмена.');
+    } finally { this.syncSaving.set(false); }
   }
 
   createFamilyId(): void {

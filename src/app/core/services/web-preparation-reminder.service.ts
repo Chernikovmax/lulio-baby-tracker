@@ -235,7 +235,8 @@ export class WebPreparationReminderService {
       let plan: { cycle: string; revision: string; due: number; expiry: number; blocked: boolean } | null = null;
       if (anchor && forecast.preparationAt && forecast.predictedSleepAt && (forecast.state === 'ready' || blocked)) {
         const due = Date.parse(forecast.preparationAt);
-        plan = { cycle: await sha256(JSON.stringify([forecast.scope, anchor.id])), revision: await sha256(forecast.inputVersion), due,
+        const scope = await this.storage.reminderScope(anchor.id, forecast.scope);
+        plan = { cycle: await sha256(JSON.stringify([scope, anchor.id])), revision: await sha256(forecast.inputVersion), due,
           expiry: Math.min(due + 600_000, Date.parse(forecast.predictedSleepAt), forecast.applicableUntil ? Date.parse(forecast.applicableUntil) : Infinity), blocked };
       }
       const signature = JSON.stringify(plan);

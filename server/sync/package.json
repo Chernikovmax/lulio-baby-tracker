@@ -1,0 +1,17 @@
+{
+  "name": "lulio-family-sync",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": ">=22.22.3" },
+  "scripts": {
+    "build": "esbuild migrate.mjs --bundle --platform=node --target=node22 --format=esm --outfile=dist/migrate.mjs && esbuild api.mjs operator.mjs --bundle --platform=node --target=node22 --format=cjs --external:@ydbjs/* --outdir=dist",
+    "archives": "npm run build && python3 archives.py",
+    "test": "esbuild test/*.test.mjs --bundle --platform=node --target=node22 --format=esm --out-extension:.js=.mjs --external:@ydbjs/* --outdir=dist && node --test dist/*.test.mjs"
+  },
+  "dependencies": {
+    "@ydbjs/auth": "6.3.3",
+    "@ydbjs/core": "6.3.3",
+    "@ydbjs/query": "6.4.1",
+    "@ydbjs/value": "6.0.10"
+  }
+}
